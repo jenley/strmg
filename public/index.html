@@ -2,8 +2,10 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>strmg — STRM 生成器</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="default">
+  <title>strmg</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -11,46 +13,85 @@
     <!-- 登录页 -->
     <div id="login-page" class="page">
       <div class="login-card">
-        <h1>strmg</h1>
-        <p class="subtitle">本地 STRM 文件生成器</p>
+        <div class="login-brand">strmg</div>
+        <p class="login-sub">本地 STRM 文件生成器</p>
         <form id="login-form">
-          <input type="password" id="login-password" placeholder="管理员密码" required>
-          <button type="submit">登录</button>
+          <div class="input-group">
+            <input type="password" id="login-password" placeholder="管理员密码" required autocomplete="current-password">
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">登录</button>
         </form>
         <form id="setup-form" style="display:none">
-          <p>首次使用，请设置管理员密码</p>
-          <input type="password" id="setup-password" placeholder="新密码 (至少8位)" required>
-          <input type="password" id="setup-confirm" placeholder="确认密码" required>
-          <button type="submit">设置密码</button>
+          <p class="setup-hint">首次使用，请设置管理员密码</p>
+          <div class="input-group">
+            <input type="password" id="setup-password" placeholder="新密码 (至少8位)" required autocomplete="new-password">
+          </div>
+          <div class="input-group">
+            <input type="password" id="setup-confirm" placeholder="确认密码" required autocomplete="new-password">
+          </div>
+          <button type="submit" class="btn btn-primary btn-block">设置密码</button>
         </form>
       </div>
     </div>
 
     <!-- 主界面 -->
-    <div id="main-page" style="display:none">
-      <nav id="sidebar">
-        <div class="brand">strmg</div>
-        <button class="nav-btn active" data-view="tasks">任务管理</button>
-        <button class="nav-btn" data-view="runs">运行记录</button>
-        <button class="nav-btn" data-view="files">文件管理</button>
-        <button class="nav-btn" data-view="settings">系统设置</button>
-        <button class="nav-btn" data-view="backup">备份恢复</button>
-        <div class="nav-spacer"></div>
-        <button class="nav-btn" id="btn-logout">退出登录</button>
-      </nav>
-      <main id="content">
+    <div id="main-page" class="page" style="display:none">
+      <!-- 顶栏 -->
+      <header id="topbar">
+        <button id="topbar-back" class="topbar-btn" style="display:none" onclick="goBack()">‹</button>
+        <h1 id="topbar-title">任务管理</h1>
+        <button id="topbar-action" class="topbar-btn" style="display:none"></button>
+      </header>
+
+      <!-- 内容区 -->
+      <div id="content">
         <div id="view-tasks" class="view"></div>
+        <div id="view-task-edit" class="view" style="display:none"></div>
         <div id="view-runs" class="view" style="display:none"></div>
+        <div id="view-run-detail" class="view" style="display:none"></div>
         <div id="view-files" class="view" style="display:none"></div>
         <div id="view-settings" class="view" style="display:none"></div>
         <div id="view-backup" class="view" style="display:none"></div>
-      </main>
+      </div>
+
+      <!-- 底部标签栏 -->
+      <nav id="tabbar">
+        <button class="tab active" data-view="tasks">
+          <span class="tab-icon">📋</span>
+          <span class="tab-label">任务</span>
+        </button>
+        <button class="tab" data-view="runs">
+          <span class="tab-icon">▶️</span>
+          <span class="tab-label">运行</span>
+        </button>
+        <button class="tab" data-view="files">
+          <span class="tab-icon">📁</span>
+          <span class="tab-label">文件</span>
+        </button>
+        <button class="tab" data-view="settings">
+          <span class="tab-icon">⚙️</span>
+          <span class="tab-label">设置</span>
+        </button>
+        <button class="tab" data-view="backup">
+          <span class="tab-icon">💾</span>
+          <span class="tab-label">备份</span>
+        </button>
+      </nav>
     </div>
 
-    <!-- 弹窗 -->
-    <div id="modal-overlay" class="modal-overlay" style="display:none">
-      <div id="modal-content" class="modal-content"></div>
+    <!-- 确认对话框 -->
+    <div id="confirm-overlay" class="overlay" style="display:none">
+      <div class="dialog">
+        <p id="confirm-message"></p>
+        <div class="dialog-actions">
+          <button class="btn btn-ghost" onclick="confirmResolve(false)">取消</button>
+          <button id="confirm-ok" class="btn btn-danger" onclick="confirmResolve(true)">确认</button>
+        </div>
+      </div>
     </div>
+
+    <!-- Toast 提示 -->
+    <div id="toast" class="toast"></div>
   </div>
   <script src="app.js"></script>
 </body>

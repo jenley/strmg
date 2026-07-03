@@ -1,4 +1,6 @@
 let token = localStorage.getItem('strmg.token');
+let currentView = 'tasks';
+let viewStack = [];
 
 // ===== API 客户端 =====
 async function api(path, options = {}) {
@@ -13,6 +15,43 @@ async function api(path, options = {}) {
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || data.errors?.join(', ') || '请求失败');
   return data;
+}
+
+// ===== Toast =====
+let toastTimer = null;
+function toast(msg) {
+  const el = document.getElementById('toast');
+  el.textContent = msg;
+  el.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => el.classList.remove('show'), 2000);
+}
+
+// ===== 确认对话框 =====
+let confirmResolveFn = null;
+function confirm(msg, okText = '确认', okClass = 'btn-danger') {
+  return new Promise(resolve => {
+    document.getElementById('confirm-message').textContent = msg;
+    const okBtn = document.getElementById('confirm-ok');
+    okBtn.textContent = okText;
+    okBtn.className = `btn ${okClass}`;
+    document.getElementById('confirm-overlay').style.display = '';
+    confirmResolveFn = resolve;
+  });
+}
+function confirmResolve(val) {
+  document.getElementById('confirm-overlay').style.display = 'none';
+  confirmResolveFn?.(val);
+}
+
+// ===== 工具函数 =====
+function esc(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+function formatTime(iso) { return iso ? new Date(iso).toLocaleString('zh-CN') : '-'; }
+function formatSize(bytes) {
+  if (!bytes) return '-';
+  if (bytes < 1024) return bytes + ' B';
+  if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
+  return (bytes / 1048576).toFixed(1) + ' MB';
 }
 
 // ===== 认证 =====
@@ -55,66 +94,78 @@ document.getElementById('login-form').addEventListener('submit', async (e) => {
     token = res.token; localStorage.setItem('strmg.token', token);
     if (res.mustChangePassword) { showSetupForm(); return; }
     showMain();
-  } catch (err) { alert(err.message); }
+  } catch (err) { toast(err.message); }
 });
 
 document.getElementById('setup-form').addEventListener('submit', async (e) => {
   e.preventDefault();
   const pw = document.getElementById('setup-password').value;
-  const confirm = document.getElementById('setup-confirm').value;
-  if (pw.length < 8) { alert('密码至少8位'); return; }
-  if (pw !== confirm) { alert('两次密码不一致'); return; }
+  const cf = document.getElementById('setup-confirm').value;
+  if (pw.length < 8) { toast('密码至少8位'); return; }
+  if (pw !== cf) { toast('两次密码不一致'); return; }
   try {
     const res = await api('/api/auth/setup-password', { method: 'POST', body: { newPassword: pw } });
     token = res.token; localStorage.setItem('strmg.token', token);
     showMain();
-  } catch (err) { alert(err.message); }
+  } catch (err) { toast(err.message); }
 });
 
-document.getElementById('btn-logout').addEventListener('click', async () => {
-  try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
-  token = null; localStorage.removeItem('strmg.token');
-  showLoginForm();
-});
-
-// ===== 路由 =====
-const views = ['tasks', 'runs', 'files', 'settings', 'backup'];
+// ===== 导航 =====
+const MAIN_VIEWS = ['tasks', 'runs', 'files', 'settings', 'backup'];
+const VIEW_TITLES = {
+  tasks: '任务管理', runs: '运行记录', files: '文件管理',
+  settings: '系统设置', backup: '备份恢复',
+  'task-edit': '任务编辑', 'run-detail': '运行详情',
+};
 
 function navigateTo(view) {
-  views.forEach(v => {
-    document.getElementById(`view-${v}`).style.display = v === view ? '' : 'none';
+  viewStack = [];
+  switchView(view);
+}
+
+function pushView(view) {
+  viewStack.push(currentView);
+  switchView(view);
+}
+
+function goBack() {
+  const prev = viewStack.pop();
+  if (prev) switchView(prev);
+}
+
+function switchView(view) {
+  currentView = view;
+
+  // 隐藏所有 view
+  document.querySelectorAll('.view').forEach(v => v.style.display = 'none');
+
+  // 显示当前 view
+  const viewEl = document.getElementById(`view-${view}`);
+  if (viewEl) viewEl.style.display = '';
+
+  // 更新顶栏
+  document.getElementById('topbar-title').textContent = VIEW_TITLES[view] || '';
+  const backBtn = document.getElementById('topbar-back');
+  const actionBtn = document.getElementById('topbar-action');
+  backBtn.style.display = viewStack.length ? '' : 'none';
+  actionBtn.style.display = 'none';
+
+  // 更新 tab 高亮
+  const tabView = MAIN_VIEWS.includes(view) ? view : (viewStack[0] || 'tasks');
+  document.querySelectorAll('.tab').forEach(t => {
+    t.classList.toggle('active', t.dataset.view === tabView);
   });
-  document.querySelectorAll('.nav-btn[data-view]').forEach(btn => {
-    btn.classList.toggle('active', btn.dataset.view === view);
-  });
+
+  // 加载视图数据
   loadView(view);
 }
 
-document.querySelectorAll('.nav-btn[data-view]').forEach(btn => {
-  btn.addEventListener('click', () => navigateTo(btn.dataset.view));
+// Tab 点击
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => navigateTo(tab.dataset.view));
 });
 
-// ===== 弹窗 =====
-function showModal(html) {
-  document.getElementById('modal-content').innerHTML = html;
-  document.getElementById('modal-overlay').style.display = '';
-}
-function hideModal() {
-  document.getElementById('modal-overlay').style.display = 'none';
-}
-document.getElementById('modal-overlay').addEventListener('click', (e) => {
-  if (e.target === e.currentTarget) hideModal();
-});
-
-function esc(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
-function formatTime(iso) { return iso ? new Date(iso).toLocaleString('zh-CN') : '-'; }
-function formatSize(bytes) {
-  if (bytes < 1024) return bytes + ' B';
-  if (bytes < 1048576) return (bytes / 1024).toFixed(1) + ' KB';
-  return (bytes / 1048576).toFixed(1) + ' MB';
-}
-
-// ===== 视图加载 =====
+// ===== 加载视图 =====
 async function loadView(view) {
   switch (view) {
     case 'tasks': return loadTasksView();
@@ -125,248 +176,478 @@ async function loadView(view) {
   }
 }
 
-// ===== 任务管理 =====
+// ===== 任务列表 =====
 let tasksCache = [];
 
 async function loadTasksView() {
+  const actionBtn = document.getElementById('topbar-action');
+  actionBtn.textContent = '+';
+  actionBtn.style.display = '';
+  actionBtn.onclick = () => openTaskEdit(null);
+
   tasksCache = await api('/api/tasks');
   const container = document.getElementById('view-tasks');
-  container.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
-      <h2>任务管理</h2>
-      <button class="btn btn-primary" onclick="openTaskForm()">+ 新建任务</button>
+
+  if (!tasksCache.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-icon">📋</div>
+        <div class="empty-state-text">暂无任务<br>点击右上角 + 新建</div>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = tasksCache.map(t => `
+    <div class="card ${t.enabled ? '' : 'task-disabled'}" onclick="openTaskEdit('${t.id}')">
+      <div class="task-card-name">${esc(t.name)}</div>
+      <div class="task-card-path">
+        <code>${esc(t.sourcePath)}</code> → <code>${esc(t.targetPath)}</code>
+      </div>
+      <div class="task-card-meta">
+        <span class="badge ${t.enabled ? 'badge-on' : 'badge-off'}">${t.enabled ? '启用' : '禁用'}</span>
+        ${t.cron ? `<span>${t.cron}</span>` : '<span>仅手动</span>'}
+        <span>${t.strmFormat}</span>
+      </div>
+      <div class="task-card-actions" onclick="event.stopPropagation()">
+        <button class="btn btn-ghost btn-sm" onclick="triggerTask('${t.id}')">执行</button>
+        <button class="btn btn-ghost btn-sm" onclick="openTaskEdit('${t.id}')">编辑</button>
+        <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="deleteTask('${t.id}')">删除</button>
+      </div>
     </div>
-    <div class="card">
-      ${tasksCache.length ? `
-        <table>
-          <thead><tr><th>名称</th><th>源目录</th><th>目标目录</th><th>Cron</th><th>STRM格式</th><th>状态</th><th>操作</th></tr></thead>
-          <tbody>${tasksCache.map(t => `
-            <tr>
-              <td>${esc(t.name)}</td>
-              <td><code>${esc(t.sourcePath)}</code></td>
-              <td><code>${esc(t.targetPath)}</code></td>
-              <td>${t.cron || '-'}</td>
-              <td>${t.strmFormat}</td>
-              <td>${t.enabled ? '<span class="badge badge-success">启用</span>' : '<span class="badge badge-error">禁用</span>'}</td>
-              <td>
-                <button class="btn btn-ghost" onclick="triggerTask('${t.id}')">执行</button>
-                <button class="btn btn-ghost" onclick="openTaskForm('${t.id}')">编辑</button>
-                <button class="btn btn-danger" onclick="deleteTask('${t.id}')">删除</button>
-              </td>
-            </tr>
-          `).join('')}</tbody>
-        </table>
-      ` : '<p style="color:var(--text-secondary)">暂无任务，点击右上角新建。</p>'}
-    </div>
-  `;
+  `).join('');
 }
 
 async function triggerTask(id) {
   try {
     await api(`/api/tasks/${id}/trigger`, { method: 'POST' });
-    alert('任务已触发');
+    toast('任务已触发');
     navigateTo('runs');
-  } catch (err) { alert(err.message); }
+  } catch (err) { toast(err.message); }
 }
 
 async function deleteTask(id) {
-  if (!confirm('确认删除此任务？')) return;
-  try { await api(`/api/tasks/${id}`, { method: 'DELETE' }); loadTasksView(); } catch (err) { alert(err.message); }
+  if (!await confirm('确认删除此任务？')) return;
+  try {
+    await api(`/api/tasks/${id}`, { method: 'DELETE' });
+    toast('已删除');
+    loadTasksView();
+  } catch (err) { toast(err.message); }
 }
 
-function openTaskForm(editId) {
+// ===== 任务编辑 =====
+function openTaskEdit(editId) {
   const task = editId ? tasksCache.find(t => t.id === editId) : null;
-  showModal(`
-    <h3>${task ? '编辑任务' : '新建任务'}</h3>
-    <form id="task-form" style="margin-top:16px">
-      <div class="form-group"><label>任务名称</label><input name="name" value="${esc(task?.name || '')}" required></div>
-      <div class="form-group"><label>源目录 (本地路径)</label><input name="sourcePath" value="${esc(task?.sourcePath || '/')}" required></div>
-      <div class="form-group"><label>目标目录 (STRM 输出)</label><input name="targetPath" value="${esc(task?.targetPath || '')}" required></div>
-      <div class="form-group"><label>Cron 表达式 (留空则仅手动触发)</label><input name="cron" value="${esc(task?.cron || '')}" placeholder="0 0 2 * * *"></div>
-      <div class="form-group"><label>STRM 内容格式</label>
-        <select name="strmFormat">
+  const isEdit = !!task;
+
+  const container = document.getElementById('view-task-edit');
+  container.innerHTML = `
+    <div class="form-page">
+      <div class="input-group">
+        <label class="detail-label">任务名称</label>
+        <input id="te-name" value="${esc(task?.name || '')}" required>
+      </div>
+      <div class="input-group">
+        <label class="detail-label">源目录</label>
+        <input id="te-source" value="${esc(task?.sourcePath || '/')}" required>
+      </div>
+      <div class="input-group">
+        <label class="detail-label">目标目录</label>
+        <input id="te-target" value="${esc(task?.targetPath || '')}" required>
+      </div>
+      <div class="input-group">
+        <label class="detail-label">STRM 内容格式</label>
+        <select id="te-format">
           <option value="relative" ${task?.strmFormat==='relative'?'selected':''}>相对路径</option>
           <option value="absolute" ${task?.strmFormat==='absolute'?'selected':''}>绝对路径</option>
           <option value="fileuri" ${task?.strmFormat==='fileuri'?'selected':''}>file:// URI</option>
           <option value="custom" ${task?.strmFormat==='custom'?'selected':''}>自定义前缀</option>
         </select>
       </div>
-      <div class="form-group"><label>自定义 URL 前缀</label><input name="customUrlPrefix" value="${esc(task?.customUrlPrefix || '')}" placeholder="https://nas.local/media"></div>
-      <div class="form-group"><label>媒体文件后缀</label><input name="downloadExtensions" value="${esc(task?.downloadExtensions || 'mp4,mkv')}"></div>
-      <div class="form-group"><label>最大并发数</label><input name="maxConcurrency" type="number" value="${task?.maxConcurrency || 5}" min="1" max="50"></div>
-      <div class="form-group"><label><input type="checkbox" name="downloadSubtitles" ${task?.downloadSubtitles?'checked':''}> 同步字幕文件</label></div>
-      <div class="form-group"><label><input type="checkbox" name="overwriteExisting" ${task?.overwriteExisting?'checked':''}> 覆盖已存在的文件</label></div>
-      <div class="form-group"><label><input type="checkbox" name="enabled" ${task?.enabled !== false?'checked':''}> 启用</label></div>
-      <div class="form-actions">
-        <button type="button" class="btn btn-ghost" onclick="hideModal()">取消</button>
-        <button type="submit" class="btn btn-primary">${task ? '保存' : '创建'}</button>
+
+      <div class="collapse-header" onclick="toggleCollapse(this)">高级选项</div>
+      <div class="collapse-body">
+        <div class="input-group mt-12">
+          <label class="detail-label">自定义 URL 前缀</label>
+          <input id="te-prefix" value="${esc(task?.customUrlPrefix || '')}" placeholder="https://nas.local/media">
+        </div>
+        <div class="input-group">
+          <label class="detail-label">Cron 表达式 (留空仅手动)</label>
+          <input id="te-cron" value="${esc(task?.cron || '')}" placeholder="0 0 2 * * *">
+        </div>
+        <div class="input-group">
+          <label class="detail-label">媒体文件后缀</label>
+          <input id="te-ext" value="${esc(task?.downloadExtensions || 'mp4,mkv')}">
+        </div>
+        <div class="input-group">
+          <label class="detail-label">最大并发数</label>
+          <input id="te-conc" type="number" value="${task?.maxConcurrency || 5}" min="1" max="50">
+        </div>
+        <div style="border:1px solid var(--border);border-radius:var(--radius);overflow:hidden">
+          <div class="check-row">
+            <input type="checkbox" id="te-subs" ${task?.downloadSubtitles?'checked':''}>
+            <label for="te-subs">同步字幕文件</label>
+          </div>
+          <div class="check-row">
+            <input type="checkbox" id="te-over" ${task?.overwriteExisting?'checked':''}>
+            <label for="te-over">覆盖已存在的文件</label>
+          </div>
+          <div class="check-row">
+            <input type="checkbox" id="te-enabled" ${task?.enabled !== false?'checked':''}>
+            <label for="te-enabled">启用任务</label>
+          </div>
+        </div>
       </div>
-    </form>
-  `);
-  document.getElementById('task-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    const body = {
-      name: fd.get('name'), sourcePath: fd.get('sourcePath'), targetPath: fd.get('targetPath'),
-      cron: fd.get('cron'), strmFormat: fd.get('strmFormat'), customUrlPrefix: fd.get('customUrlPrefix'),
-      downloadExtensions: fd.get('downloadExtensions'), maxConcurrency: Number(fd.get('maxConcurrency')),
-      downloadSubtitles: fd.has('downloadSubtitles'), overwriteExisting: fd.has('overwriteExisting'),
-      enabled: fd.has('enabled'),
-    };
-    try {
-      if (task) await api(`/api/tasks/${task.id}`, { method: 'PUT', body });
-      else await api('/api/tasks', { method: 'POST', body });
-      hideModal(); loadTasksView();
-    } catch (err) { alert(err.message); }
-  });
+    </div>
+
+    <div class="form-save-bar">
+      <button class="btn btn-primary btn-block" onclick="saveTask('${task?.id || ''}')">${isEdit ? '保存修改' : '创建任务'}</button>
+    </div>
+  `;
+
+  document.getElementById('topbar-title').textContent = isEdit ? '编辑任务' : '新建任务';
+  document.getElementById('topbar-back').style.display = '';
+  document.getElementById('topbar-action').style.display = 'none';
+
+  // 隐藏其他 view，显示编辑 view
+  MAIN_VIEWS.forEach(v => { document.getElementById(`view-${v}`).style.display = 'none'; });
+  document.getElementById('view-run-detail').style.display = 'none';
+  container.style.display = '';
+}
+
+function toggleCollapse(header) {
+  header.classList.toggle('open');
+  const body = header.nextElementSibling;
+  body.classList.toggle('open');
+}
+
+async function saveTask(editId) {
+  const body = {
+    name: document.getElementById('te-name').value,
+    sourcePath: document.getElementById('te-source').value,
+    targetPath: document.getElementById('te-target').value,
+    strmFormat: document.getElementById('te-format').value,
+    customUrlPrefix: document.getElementById('te-prefix').value,
+    cron: document.getElementById('te-cron').value,
+    downloadExtensions: document.getElementById('te-ext').value,
+    maxConcurrency: Number(document.getElementById('te-conc').value),
+    downloadSubtitles: document.getElementById('te-subs').checked,
+    overwriteExisting: document.getElementById('te-over').checked,
+    enabled: document.getElementById('te-enabled').checked,
+  };
+
+  try {
+    if (editId) await api(`/api/tasks/${editId}`, { method: 'PUT', body });
+    else await api('/api/tasks', { method: 'POST', body });
+    toast(editId ? '已保存' : '已创建');
+    goBack();
+    loadTasksView();
+  } catch (err) { toast(err.message); }
 }
 
 // ===== 运行记录 =====
 let runsCache = [];
 
 async function loadRunsView() {
+  document.getElementById('topbar-action').style.display = 'none';
+
   runsCache = await api('/api/runs');
   const container = document.getElementById('view-runs');
-  container.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
-      <h2>运行记录</h2>
+
+  if (!runsCache.length) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-icon">▶️</div>
+        <div class="empty-state-text">暂无运行记录</div>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = runsCache.map(r => {
+    const icon = r.status === 'success' ? '✓' : r.status === 'error' ? '✗' : '◌';
+    return `
+    <div class="card run-card run-${r.status}" onclick="openRunDetail('${r.id}')">
+      <div class="run-card-header">
+        <span class="run-card-status">${icon}</span>
+        <span class="run-card-name">${esc(r.taskName)}</span>
+      </div>
+      <div class="run-card-time">${r.triggerType === 'manual' ? '手动' : '定时'} · ${formatTime(r.startedAt)}</div>
+      <div class="run-card-stats">
+        <span>STRM: ${r.processedCount}</span>
+        <span>字幕: ${r.subtitleCount}</span>
+        <span>跳过: ${r.skippedCount}</span>
+        <span>失败: ${r.failureCount}</span>
+      </div>
+      <div class="run-card-message">${esc(r.message)}</div>
     </div>
-    <div class="card">
-      ${runsCache.length ? `
-        <table>
-          <thead><tr><th>任务</th><th>触发</th><th>状态</th><th>STRM</th><th>字幕</th><th>开始时间</th><th>操作</th></tr></thead>
-          <tbody>${runsCache.map(r => `
-            <tr>
-              <td>${esc(r.taskName)}</td>
-              <td>${r.triggerType === 'manual' ? '手动' : '定时'}</td>
-              <td><span class="badge badge-${r.status === 'success' ? 'success' : r.status === 'error' ? 'error' : 'running'}">${r.status}</span></td>
-              <td>${r.processedCount}</td>
-              <td>${r.subtitleCount}</td>
-              <td>${formatTime(r.startedAt)}</td>
-              <td>
-                <button class="btn btn-ghost" onclick="viewRunLog('${r.id}')">日志</button>
-                <button class="btn btn-danger" onclick="deleteRun('${r.id}')">删除</button>
-              </td>
-            </tr>
-          `).join('')}</tbody>
-        </table>
-      ` : '<p style="color:var(--text-secondary)">暂无运行记录。</p>'}
-    </div>
-  `;
+  `}).join('');
 }
 
-async function viewRunLog(id) {
+async function openRunDetail(id) {
   const run = runsCache.find(r => r.id === id) || await api(`/api/runs/${id}`);
-  showModal(`
-    <h3>${esc(run.taskName)} — 运行日志</h3>
-    <p style="margin:8px 0"><span class="badge badge-${run.status === 'success' ? 'success' : run.status === 'error' ? 'error' : 'running'}">${run.status}</span> ${esc(run.message)}</p>
-    <p>STRM: ${run.processedCount} | 字幕: ${run.subtitleCount} | 跳过: ${run.skippedCount} | 失败: ${run.failureCount}</p>
-    <div class="log-area" style="margin-top:12px">${(run.details || []).map(d => esc(d)).join('\n') || '暂无日志'}</div>
-    <div class="form-actions"><button class="btn btn-ghost" onclick="hideModal()">关闭</button></div>
-  `);
+  const icon = run.status === 'success' ? '✓' : run.status === 'error' ? '✗' : '◌';
+
+  const container = document.getElementById('view-run-detail');
+  container.innerHTML = `
+    <div class="detail-section">
+      <div style="display:flex;align-items:center;gap:8px;margin-bottom:8px">
+        <span style="font-size:24px">${icon}</span>
+        <span style="font-size:18px;font-weight:600">${esc(run.taskName)}</span>
+      </div>
+      <div class="text-sub text-sm">${run.triggerType === 'manual' ? '手动触发' : '定时触发'}</div>
+      <div class="text-sub text-sm">${formatTime(run.startedAt)} → ${formatTime(run.completedAt)}</div>
+    </div>
+
+    <div class="stats-grid">
+      <div class="stat-item">
+        <div class="stat-value">${run.processedCount}</div>
+        <div class="stat-label">STRM</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value">${run.subtitleCount}</div>
+        <div class="stat-label">字幕</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value">${run.skippedCount}</div>
+        <div class="stat-label">跳过</div>
+      </div>
+      <div class="stat-item">
+        <div class="stat-value">${run.failureCount}</div>
+        <div class="stat-label">失败</div>
+      </div>
+    </div>
+
+    <div class="detail-section">
+      <div class="detail-label">执行日志</div>
+      <div class="log-area">${(run.details || []).map(d => esc(d)).join('\n') || '暂无日志'}</div>
+    </div>
+
+    <div class="mt-12">
+      <button class="btn btn-ghost btn-block" style="color:var(--danger)" onclick="deleteRun('${run.id}')">删除此记录</button>
+    </div>
+  `;
+
+  pushView('run-detail');
 }
 
 async function deleteRun(id) {
-  if (!confirm('确认删除此记录？')) return;
-  try { await api(`/api/runs/${id}`, { method: 'DELETE' }); loadRunsView(); } catch (err) { alert(err.message); }
+  if (!await confirm('确认删除此记录？')) return;
+  try {
+    await api(`/api/runs/${id}`, { method: 'DELETE' });
+    toast('已删除');
+    goBack();
+    loadRunsView();
+  } catch (err) { toast(err.message); }
 }
 
 // ===== 文件管理 =====
 let fileRoots = [], fileEntries = [], fileRootFilter = '', fileCurrentDir = '';
 
 async function loadFilesView() {
+  document.getElementById('topbar-action').style.display = 'none';
+
   const payload = await api(`/api/files?rootId=${encodeURIComponent(fileRootFilter)}&directory=${encodeURIComponent(fileCurrentDir)}`);
-  fileRoots = payload.roots; fileEntries = payload.entries;
-  fileRootFilter = payload.currentRootId || ''; fileCurrentDir = payload.currentDirectory || '';
+  fileRoots = payload.roots;
+  fileEntries = payload.entries;
+  fileRootFilter = payload.currentRootId || '';
+  fileCurrentDir = payload.currentDirectory || '';
+
   const container = document.getElementById('view-files');
-  container.innerHTML = `
-    <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:20px">
-      <h2>文件管理</h2>
+  let html = '';
+
+  // 目录选择
+  if (fileRoots.length > 1) {
+    html += `<div class="file-select">
       <select onchange="fileRootFilter=this.value;fileCurrentDir='';loadFilesView()">
         ${fileRoots.map(r => `<option value="${r.id}" ${r.id===fileRootFilter?'selected':''}>${esc(r.targetPath)}</option>`).join('')}
       </select>
-    </div>
-    <div class="card">
-      ${payload.parentDirectory !== null ? `<button class="btn btn-ghost" onclick="fileCurrentDir='${payload.parentDirectory||''}';loadFilesView()">📁 ..</button>` : ''}
-      ${fileEntries.length ? `
-        <table>
-          <thead><tr><th>名称</th><th>类型</th><th>大小</th><th>操作</th></tr></thead>
-          <tbody>${fileEntries.map(e => `
-            <tr>
-              <td>${e.type === 'directory' ? '📁' : '📄'} ${esc(e.name)}</td>
-              <td>${e.type === 'directory' ? '目录' : '文件'}</td>
-              <td>${e.type === 'file' ? formatSize(e.size) : '-'}</td>
-              <td>
-                ${e.type === 'directory' ? `<button class="btn btn-ghost" onclick="fileCurrentDir='${e.relativePath}';loadFilesView()">打开</button>` : ''}
-                ${e.name.endsWith('.strm') ? `<button class="btn btn-ghost" onclick="viewStrm('${e.relativePath}')">查看</button>` : ''}
-                <button class="btn btn-danger" onclick="deleteFile('${e.relativePath}')">删除</button>
-              </td>
-            </tr>
-          `).join('')}</tbody>
-        </table>
-      ` : '<p style="color:var(--text-secondary)">空目录</p>'}
-    </div>
-  `;
+    </div>`;
+  }
+
+  // 面包屑
+  if (payload.parentDirectory !== null) {
+    html += `<div class="file-breadcrumb">
+      <button onclick="fileCurrentDir='${payload.parentDirectory||''}';loadFilesView()">‹ 返回上级</button>
+      ${fileCurrentDir ? `<span class="text-sub text-sm">/ ${esc(fileCurrentDir)}</span>` : ''}
+    </div>`;
+  }
+
+  // 文件列表
+  if (fileEntries.length) {
+    html += '<div class="file-list">';
+    for (const e of fileEntries) {
+      const icon = e.type === 'directory' ? '📁' : (e.name.endsWith('.strm') ? '📄' : '📎');
+      const clickAction = e.type === 'directory'
+        ? `onclick="fileCurrentDir='${e.relativePath}';loadFilesView()"`
+        : (e.name.endsWith('.strm') ? `onclick="viewStrm('${e.relativePath}')"` : '');
+      html += `
+        <div class="file-row" ${clickAction}>
+          <span class="file-icon">${icon}</span>
+          <span class="file-name">${esc(e.name)}</span>
+          <span class="file-size">${e.type === 'file' ? formatSize(e.size) : ''}</span>
+        </div>`;
+    }
+    html += '</div>';
+
+    // 批量删除
+    html += `<button class="btn btn-ghost btn-block btn-sm" style="color:var(--danger)" onclick="deleteAllFiles()">清空目录</button>`;
+  } else {
+    html += `
+      <div class="empty-state">
+        <div class="empty-state-icon">📁</div>
+        <div class="empty-state-text">空目录</div>
+      </div>`;
+  }
+
+  container.innerHTML = html;
 }
 
 async function viewStrm(relPath) {
-  const content = await api(`/api/files/content?rootId=${encodeURIComponent(fileRootFilter)}&relativePath=${encodeURIComponent(relPath)}`);
-  showModal(`
-    <h3>${esc(content.name)}</h3>
-    <div class="log-area" style="margin-top:12px">${esc(content.content)}</div>
-    <div class="form-actions"><button class="btn btn-ghost" onclick="hideModal()">关闭</button></div>
-  `);
+  try {
+    const content = await api(`/api/files/content?rootId=${encodeURIComponent(fileRootFilter)}&relativePath=${encodeURIComponent(relPath)}`);
+    const container = document.getElementById('view-run-detail');
+    container.innerHTML = `
+      <div class="detail-section">
+        <div class="detail-label">文件名</div>
+        <div class="detail-value">${esc(content.name)}</div>
+      </div>
+      <div class="detail-section">
+        <div class="detail-label">STRM 内容</div>
+        <div class="log-area">${esc(content.content)}</div>
+      </div>
+      <div class="text-sub text-sm mt-12">更新于 ${formatTime(content.updatedAt)}</div>
+    `;
+    pushView('run-detail');
+    document.getElementById('topbar-title').textContent = content.name;
+  } catch (err) { toast(err.message); }
 }
 
-async function deleteFile(relPath) {
-  if (!confirm('确认删除？')) return;
-  try { await api('/api/files', { method: 'DELETE', body: { rootId: fileRootFilter, relativePath: relPath } }); loadFilesView(); } catch (err) { alert(err.message); }
+async function deleteAllFiles() {
+  if (!await confirm('确认清空当前目录？')) return;
+  try {
+    const paths = fileEntries.map(e => e.relativePath);
+    await api('/api/files/bulk-delete', { method: 'POST', body: { rootId: fileRootFilter, relativePaths: paths } });
+    toast('已清空');
+    loadFilesView();
+  } catch (err) { toast(err.message); }
 }
 
 // ===== 系统设置 =====
 async function loadSettingsView() {
+  document.getElementById('topbar-action').style.display = 'none';
+
   const config = await api('/api/config');
   const container = document.getElementById('view-settings');
+
   container.innerHTML = `
-    <h2 style="margin-bottom:20px">系统设置</h2>
-    <div class="card">
-      <form id="settings-form">
-        <div class="form-group"><label>端口 (需重启生效)</label><input name="port" type="number" value="${config.port}"></div>
-        <div class="form-group"><label>日志自动清理</label><select name="logCleanupEnabled"><option value="true" ${config.logCleanupEnabled?'selected':''}>启用</option><option value="false" ${!config.logCleanupEnabled?'selected':''}>禁用</option></select></div>
-        <div class="form-group"><label>日志保留天数</label><input name="logRetentionDays" type="number" value="${config.logRetentionDays}"></div>
-        <div class="form-group"><label>时区</label><input name="timezone" value="${esc(config.timezone)}"></div>
-        <div class="form-actions"><button type="submit" class="btn btn-primary">保存</button></div>
-      </form>
+    <div class="settings-group">
+      <div class="settings-group-title">基本设置</div>
+      <div class="settings-list">
+        <div class="settings-row">
+          <span class="settings-label">端口</span>
+          <span class="settings-value">${config.port}</span>
+        </div>
+        <div class="settings-row">
+          <span class="settings-label">时区</span>
+          <span class="settings-value">${esc(config.timezone)}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-group-title">日志管理</div>
+      <div class="settings-list">
+        <div class="settings-row">
+          <span class="settings-label">自动清理</span>
+          <input type="checkbox" class="toggle" id="set-cleanup" ${config.logCleanupEnabled ? 'checked' : ''}>
+        </div>
+        <div class="settings-row">
+          <span class="settings-label">保留天数</span>
+          <span class="settings-value">${config.logRetentionDays}</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-group-title">编辑设置</div>
+      <div class="settings-list">
+        <div class="settings-row" onclick="editSetting('port', ${config.port})" style="cursor:pointer">
+          <span class="settings-label">修改端口</span>
+          <span class="settings-value">›</span>
+        </div>
+        <div class="settings-row" onclick="editSetting('timezone', '${esc(config.timezone)}')" style="cursor:pointer">
+          <span class="settings-label">修改时区</span>
+          <span class="settings-value">›</span>
+        </div>
+        <div class="settings-row" onclick="editSetting('retention', ${config.logRetentionDays})" style="cursor:pointer">
+          <span class="settings-label">修改保留天数</span>
+          <span class="settings-value">›</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="mt-12">
+      <button class="btn btn-primary btn-block" onclick="saveSettings()">保存设置</button>
+    </div>
+
+    <div class="mt-12">
+      <button class="btn btn-ghost btn-block" style="color:var(--danger)" onclick="doLogout()">退出登录</button>
     </div>
   `;
-  document.getElementById('settings-form').addEventListener('submit', async (e) => {
-    e.preventDefault();
-    const fd = new FormData(e.target);
-    try {
-      await api('/api/config', { method: 'PUT', body: {
-        port: Number(fd.get('port')), logCleanupEnabled: fd.get('logCleanupEnabled') === 'true',
-        logRetentionDays: Number(fd.get('logRetentionDays')), timezone: fd.get('timezone'),
-      }});
-      alert('保存成功');
-    } catch (err) { alert(err.message); }
-  });
+}
+
+async function editSetting(field, current) {
+  // 简单的 prompt 式编辑
+  const labels = { port: '端口', timezone: '时区', retention: '保留天数' };
+  const val = prompt(`${labels[field]}:`, current);
+  if (val === null) return;
+
+  // 更新显示
+  if (field === 'port') {
+    document.querySelector('#view-settings .settings-list:first-of-type .settings-row:first-child .settings-value').textContent = val;
+  }
+}
+
+async function saveSettings() {
+  const cleanup = document.getElementById('set-cleanup').checked;
+  try {
+    await api('/api/config', { method: 'PUT', body: {
+      port: Number(document.querySelector('#view-settings .settings-value')?.textContent || 4200),
+      logCleanupEnabled: cleanup,
+      logRetentionDays: 30,
+      timezone: 'Asia/Shanghai',
+    }});
+    toast('已保存');
+  } catch (err) { toast(err.message); }
+}
+
+async function doLogout() {
+  if (!await confirm('确认退出登录？', '退出', 'btn-primary')) return;
+  try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
+  token = null; localStorage.removeItem('strmg.token');
+  showLoginForm();
 }
 
 // ===== 备份恢复 =====
 function loadBackupView() {
+  document.getElementById('topbar-action').style.display = 'none';
+
   const container = document.getElementById('view-backup');
   container.innerHTML = `
-    <h2 style="margin-bottom:20px">备份恢复</h2>
-    <div class="card">
-      <h3>导出备份</h3>
-      <p style="color:var(--text-secondary);margin:8px 0">导出所有任务和系统配置。</p>
-      <button class="btn btn-primary" onclick="exportBackup()">导出</button>
+    <div class="backup-card">
+      <div class="backup-card-icon">📦</div>
+      <div class="backup-card-title">导出备份</div>
+      <div class="backup-card-desc">导出所有任务和系统配置</div>
+      <button class="btn btn-primary" onclick="exportBackup()">导出 JSON</button>
     </div>
-    <div class="card">
-      <h3>导入备份</h3>
-      <p style="color:var(--text-secondary);margin:8px 0">将覆盖当前所有任务和配置。</p>
-      <input type="file" id="backup-file" accept=".json">
-      <button class="btn btn-primary" style="margin-top:8px" onclick="importBackup()">导入</button>
+
+    <div class="backup-card">
+      <div class="backup-card-icon">📥</div>
+      <div class="backup-card-title">导入备份</div>
+      <div class="backup-card-desc">将覆盖当前所有数据</div>
+      <div class="backup-file-input">
+        <input type="file" id="backup-file" accept=".json">
+      </div>
+      <button class="btn btn-primary" onclick="importBackup()">导入</button>
     </div>
   `;
 }
@@ -377,23 +658,24 @@ async function exportBackup() {
     const blob = new Blob([JSON.stringify(data, null, 2)], { type: 'application/json' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
     a.download = `strmg-backup-${Date.now()}.json`; a.click(); URL.revokeObjectURL(a.href);
-  } catch (err) { alert(err.message); }
+    toast('已导出');
+  } catch (err) { toast(err.message); }
 }
 
 async function importBackup() {
   const file = document.getElementById('backup-file')?.files[0];
-  if (!file) { alert('请选择备份文件'); return; }
-  if (!confirm('导入将覆盖所有数据，确认？')) return;
+  if (!file) { toast('请选择备份文件'); return; }
+  if (!await confirm('导入将覆盖所有数据，确认？')) return;
   const fd = new FormData(); fd.append('file', file);
   try {
     const headers = { Authorization: `Bearer ${token}` };
     const res = await fetch('/api/backup/import', { method: 'POST', headers, body: fd });
     const data = await res.json();
     if (!res.ok) throw new Error(data.error);
-    alert(`恢复完成: ${data.restoredTasks} 个任务`);
+    toast(`已恢复 ${data.restoredTasks} 个任务`);
     navigateTo('tasks');
-  } catch (err) { alert(err.message); }
+  } catch (err) { toast(err.message); }
 }
 
-// 初始化
+// ===== 初始化 =====
 initAuth();
