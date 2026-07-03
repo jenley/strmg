@@ -91,11 +91,13 @@ export function createFileWatcher(options) {
   }
 
   async function handleFileChange(task, eventType, filename, isMedia, isSubtitle) {
-    const targetPath = task.targetPath;
     const sourcePath = task.sourcePath;
     const filePath = path.join(sourcePath, filename);
 
-    // 判断文件是否存在 (区分新增和删除)
+    // 延时 2 秒后确认文件状态，防止临时操作误触发
+    await new Promise(r => setTimeout(r, 2000));
+
+    // 重新检查文件是否存在
     let fileExists = false;
     try {
       await fs.promises.access(filePath);
@@ -107,53 +109,49 @@ export function createFileWatcher(options) {
     const relativePath = filename;
     const dirName = path.dirname(relativePath);
     const baseName = path.basename(filename).replace(/\.[^.]+$/i, '');
-    const targetDir = dirName === '.' ? targetPath : path.join(targetPath, dirName);
+    const targetDir = dirName === '.' ? task.targetPath : path.join(task.targetPath, dirName);
 
     try {
       if (fileExists) {
-        // 文件新增或修改
+        // 文件确认存在 → 新增
         if (isMedia) {
           const strmName = baseName + '.strm';
           const strmPath = path.join(targetDir, strmName);
 
-          await fs.promises.mkdir(targetDir, { recursive: true });
-          const strmContent = buildStrmContent(task, filePath, relativePath);
-          await fs.promises.writeFile(strmPath, strmContent, 'utf8');
+          // 再次确认 .strm 是否已存在 (避免重复创建)
+          let strmExists = false;
+          try { await fs.promises.access(strmPath); strmExists = true; } catch {}
 
-          broadcastFileChange(task.id, {
-            type: 'added',
-            file: filename,
-            message: `新增: ${strmName}`,
-          });
-          console.log(`[watch] 新增 STRM: ${strmPath}`);
+          if (!strmExists || task.overwriteExisting) {
+            await fs.promises.mkdir(targetDir, { recursive: true });
+            const strmContent = buildStrmContent(task, filePath, relativePath);
+            await fs.promises.writeFile(strmPath, strmContent, 'utf8');
+            broadcastFileChange(task.id, { type: 'added', file: filename, message: `新增: ${strmName}` });
+            console.log(`[watch] 新增 STRM: ${strmPath}`);
+          }
         }
 
         if (isSubtitle && task.downloadSubtitles) {
           const targetFilePath = path.join(targetDir, path.basename(filename));
-          await fs.promises.mkdir(targetDir, { recursive: true });
-          await fs.promises.copyFile(filePath, targetFilePath);
+          let subExists = false;
+          try { await fs.promises.access(targetFilePath); subExists = true; } catch {}
 
-          broadcastFileChange(task.id, {
-            type: 'added',
-            file: filename,
-            message: `字幕: ${path.basename(filename)}`,
-          });
-          console.log(`[watch] 字幕复制: ${targetFilePath}`);
+          if (!subExists || task.overwriteExisting) {
+            await fs.promises.mkdir(targetDir, { recursive: true });
+            await fs.promises.copyFile(filePath, targetFilePath);
+            broadcastFileChange(task.id, { type: 'added', file: filename, message: `字幕: ${path.basename(filename)}` });
+            console.log(`[watch] 字幕复制: ${targetFilePath}`);
+          }
         }
       } else {
-        // 文件删除
+        // 文件确认不存在 → 删除
         if (task.deleteOrphaned) {
           if (isMedia) {
             const strmName = baseName + '.strm';
             const strmPath = path.join(targetDir, strmName);
-
             try {
               await fs.promises.unlink(strmPath);
-              broadcastFileChange(task.id, {
-                type: 'deleted',
-                file: filename,
-                message: `删除: ${strmName}`,
-              });
+              broadcastFileChange(task.id, { type: 'deleted', file: filename, message: `删除: ${strmName}` });
               console.log(`[watch] 删除 STRM: ${strmPath}`);
             } catch {}
           }
@@ -162,11 +160,7 @@ export function createFileWatcher(options) {
             const targetFilePath = path.join(targetDir, path.basename(filename));
             try {
               await fs.promises.unlink(targetFilePath);
-              broadcastFileChange(task.id, {
-                type: 'deleted',
-                file: filename,
-                message: `删除字幕: ${path.basename(filename)}`,
-              });
+              broadcastFileChange(task.id, { type: 'deleted', file: filename, message: `删除字幕: ${path.basename(filename)}` });
               console.log(`[watch] 删除字幕: ${targetFilePath}`);
             } catch {}
           }
