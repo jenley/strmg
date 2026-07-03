@@ -17,6 +17,7 @@ export function normalizeTaskRow(row) {
     enabled: Boolean(row.enabled),
     strmFormat: row.strm_format || 'relative',
     customUrlPrefix: row.custom_url_prefix || '',
+    deleteOrphaned: Boolean(row.delete_orphaned),
     createdAt: row.created_at,
     updatedAt: row.updated_at,
     lastRunAt: row.last_run_at,
@@ -38,13 +39,13 @@ export function createTaskStore({ db, scheduleTask, stopScheduledTask }) {
     const result = db.prepare(`
       INSERT INTO tasks (name, source_path, target_path, cron, max_concurrency,
         download_extensions, download_subtitles, overwrite_existing, enabled,
-        strm_format, custom_url_prefix, created_at, updated_at, last_run_at)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+        strm_format, custom_url_prefix, delete_orphaned, created_at, updated_at, last_run_at)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `).run(
       task.name, task.sourcePath, task.targetPath, task.cron,
       task.maxConcurrency, task.downloadExtensions, task.downloadSubtitles ? 1 : 0,
       task.overwriteExisting ? 1 : 0, task.enabled ? 1 : 0,
-      task.strmFormat, task.customUrlPrefix, ts, ts, null,
+      task.strmFormat, task.customUrlPrefix, task.deleteOrphaned ? 1 : 0, ts, ts, null,
     );
     return String(result.lastInsertRowid);
   }
@@ -53,13 +54,13 @@ export function createTaskStore({ db, scheduleTask, stopScheduledTask }) {
     db.prepare(`
       UPDATE tasks SET name=?, source_path=?, target_path=?, cron=?, max_concurrency=?,
         download_extensions=?, download_subtitles=?, overwrite_existing=?, enabled=?,
-        strm_format=?, custom_url_prefix=?, updated_at=?
+        strm_format=?, custom_url_prefix=?, delete_orphaned=?, updated_at=?
       WHERE id=?
     `).run(
       task.name, task.sourcePath, task.targetPath, task.cron,
       task.maxConcurrency, task.downloadExtensions, task.downloadSubtitles ? 1 : 0,
       task.overwriteExisting ? 1 : 0, task.enabled ? 1 : 0,
-      task.strmFormat, task.customUrlPrefix, now(), id,
+      task.strmFormat, task.customUrlPrefix, task.deleteOrphaned ? 1 : 0, now(), id,
     );
   }
 
@@ -91,6 +92,7 @@ export function createTaskStore({ db, scheduleTask, stopScheduledTask }) {
     const enabled = input?.enabled !== undefined ? Boolean(input.enabled) : (existing?.enabled ?? true);
     const strmFormat = sanitizeText(input?.strmFormat ?? existing?.strmFormat ?? 'relative');
     const customUrlPrefix = sanitizeText(input?.customUrlPrefix ?? existing?.customUrlPrefix ?? '');
+    const deleteOrphaned = Boolean(input?.deleteOrphaned ?? existing?.deleteOrphaned ?? false);
     const errors = [];
 
     if (!name) errors.push('任务名称不能为空。');
@@ -108,7 +110,7 @@ export function createTaskStore({ db, scheduleTask, stopScheduledTask }) {
       if (dup) errors.push('相同源目录和输出目录的任务已存在。');
     }
 
-    return { errors, task: { name, sourcePath, targetPath, cron: cronExpr, maxConcurrency, downloadExtensions, downloadSubtitles, overwriteExisting, enabled, strmFormat, customUrlPrefix } };
+    return { errors, task: { name, sourcePath, targetPath, cron: cronExpr, maxConcurrency, downloadExtensions, downloadSubtitles, overwriteExisting, enabled, strmFormat, customUrlPrefix, deleteOrphaned } };
   }
 
   return { loadTasks, getTaskById, createTaskRecord, updateTaskRecord, removeTaskRecord, updateTaskLastRunAt, normalizeTaskPayload };

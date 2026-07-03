@@ -94,11 +94,19 @@ export function createTaskRunner(options) {
     try {
       await fs.promises.mkdir(task.targetPath, { recursive: true });
 
+      // 收集源文件的相对路径集合 (用于孤立文件检测)
+      const sourceFileNames = new Set();
+
       const stat = await fs.promises.stat(task.sourcePath);
       if (stat.isFile()) {
-        await processFile({ task, filePath: task.sourcePath, relativeDir: '', progress, extensionSet, subtitleSet });
+        await processFile({ task, filePath: task.sourcePath, relativeDir: '', progress, extensionSet, subtitleSet, sourceFileNames });
       } else {
-        await scanDirectory({ task, dirPath: task.sourcePath, relativeDir: '', progress, extensionSet, subtitleSet });
+        await scanDirectory({ task, dirPath: task.sourcePath, relativeDir: '', progress, extensionSet, subtitleSet, sourceFileNames });
+      }
+
+      // 清理孤立文件
+      if (task.deleteOrphaned) {
+        await cleanOrphanedFiles({ task, sourceFileNames, progress, extensionSet, subtitleSet });
       }
 
       const completedAt = now();
@@ -127,16 +135,21 @@ export function createTaskRunner(options) {
     }
   }
 
-  async function scanDirectory({ task, dirPath, relativeDir, progress, extensionSet, subtitleSet }) {
+  async function scanDirectory({ task, dirPath, relativeDir, progress, extensionSet, subtitleSet, sourceFileNames }) {
     const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
     for (const entry of entries) {
       if (!isSafePathPart(entry.name)) continue;
       const fullPath = path.join(dirPath, entry.name);
       const relDir = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
-        await scanDirectory({ task, dirPath: fullPath, relativeDir: relDir, progress, extensionSet, subtitleSet });
+        await scanDirectory({ task, dirPath: fullPath, relativeDir: relDir, progress, extensionSet, subtitleSet, sourceFileNames });
       } else if (entry.isFile()) {
-        await processFile({ task, filePath: fullPath, relativeDir, progress, extensionSet, subtitleSet });
+        // 记录源文件名 (不含扩展名, 用于匹配 .strm)
+        const baseName = entry.name.replace(/\.[^.]+$/i, '');
+        if (hasExtension(entry.name, extensionSet) || (hasExtension(entry.name, subtitleSet) && task.downloadSubtitles)) {
+          sourceFileNames.add(relativeDir ? `${relativeDir}/${baseName}` : baseName);
+        }
+        await processFile({ task, filePath: fullPath, relativeDir, progress, extensionSet, subtitleSet, sourceFileNames });
       }
     }
   }
@@ -195,6 +208,65 @@ export function createTaskRunner(options) {
       default: {
         return relativeDir ? `${relativeDir}/${fileName}` : fileName;
       }
+    }
+  }
+
+  // ===== 孤立文件清理 =====
+
+  async function cleanOrphanedFiles({ task, sourceFileNames, progress, extensionSet, subtitleSet }) {
+    const allExtensions = new Set([...extensionSet, ...subtitleSet, 'strm']);
+    let deletedCount = 0;
+
+    async function cleanDir(dirPath, relativeDir) {
+      let entries;
+      try {
+        entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+      } catch {
+        return;
+      }
+
+      for (const entry of entries) {
+        if (!isSafePathPart(entry.name)) continue;
+        const fullPath = path.join(dirPath, entry.name);
+        const relDir = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+
+        if (entry.isDirectory()) {
+          await cleanDir(fullPath, relDir);
+          // 删除空目录
+          try {
+            const remaining = await fs.promises.readdir(fullPath);
+            if (remaining.length === 0) {
+              await fs.promises.rmdir(fullPath);
+              progress.addDetail(`删除空目录 ${relDir}`);
+            }
+          } catch {}
+          continue;
+        }
+
+        if (!entry.isFile()) continue;
+
+        const ext = path.extname(entry.name).replace('.', '').toLowerCase();
+        if (ext !== 'strm' && !subtitleSet.has(ext)) continue;
+
+        // 获取对应的源文件名 (不含扩展名)
+        const baseName = entry.name.replace(/\.[^.]+$/i, '');
+        const sourceKey = relativeDir ? `${relativeDir}/${baseName}` : baseName;
+
+        if (!sourceFileNames.has(sourceKey)) {
+          try {
+            await fs.promises.unlink(fullPath);
+            deletedCount++;
+            progress.addDetail(`清理孤立文件 ${relDir}`);
+          } catch (err) {
+            progress.addDetail(`清理失败 ${relDir}: ${err.message}`);
+          }
+        }
+      }
+    }
+
+    await cleanDir(task.targetPath, '');
+    if (deletedCount > 0) {
+      progress.addDetail(`共清理 ${deletedCount} 个孤立文件`);
     }
   }
 

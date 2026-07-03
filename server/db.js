@@ -66,6 +66,15 @@ export function createTables(db) {
       value TEXT NOT NULL
     );
   `);
+
+  // 迁移: 添加 delete_orphaned 列
+  addColumnIfMissing(db, 'tasks', 'delete_orphaned', 'INTEGER NOT NULL DEFAULT 0');
+}
+
+function addColumnIfMissing(db, table, column, definition) {
+  const columns = db.prepare(`PRAGMA table_info(${table})`).all();
+  if (columns.some(c => c.name === column)) return;
+  db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
 }
 
 export function createSettingsStore(db) {

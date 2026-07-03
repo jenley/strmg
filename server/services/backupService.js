@@ -13,6 +13,7 @@ export function createBackupService(deps) {
         cron: t.cron, maxConcurrency: t.maxConcurrency, downloadExtensions: t.downloadExtensions,
         downloadSubtitles: t.downloadSubtitles, overwriteExisting: t.overwriteExisting,
         enabled: t.enabled, strmFormat: t.strmFormat, customUrlPrefix: t.customUrlPrefix,
+        deleteOrphaned: t.deleteOrphaned,
       })),
     };
   }

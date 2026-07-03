@@ -347,6 +347,10 @@ function openTaskEdit(editId) {
             <label for="te-subs">同步字幕文件</label>
           </div>
           <div class="check-row">
+            <input type="checkbox" id="te-orphan" ${task?.deleteOrphaned?'checked':''}>
+            <label for="te-orphan">清理孤立文件（源文件已删除时同步删除 .strm 和字幕）</label>
+          </div>
+          <div class="check-row">
             <input type="checkbox" id="te-over" ${task?.overwriteExisting?'checked':''}>
             <label for="te-over">覆盖已存在的文件</label>
           </div>
@@ -541,6 +545,7 @@ async function saveTask(editId) {
     downloadExtensions: extValue,
     maxConcurrency: Number(document.getElementById('te-conc').value),
     downloadSubtitles: document.getElementById('te-subs').checked,
+    deleteOrphaned: document.getElementById('te-orphan').checked,
     overwriteExisting: document.getElementById('te-over').checked,
     enabled: document.getElementById('te-enabled').checked,
   };
