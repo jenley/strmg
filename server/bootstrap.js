@@ -15,7 +15,7 @@ import { createRunStore } from './stores/runStore.js';
 import { createTaskStore } from './stores/taskStore.js';
 import { createRunEventHub } from './ws/runEvents.js';
 import { formatError } from './utils/errors.js';
-import { hashValue } from './utils/id.js';
+import { hashValue, hashPassword } from './utils/id.js';
 import { sanitizeText } from './utils/validators.js';
 import {
   DEFAULT_ADMIN_PASSWORD, DEFAULT_ADMIN_USERNAME,
@@ -127,10 +127,10 @@ export function createServer(projectRoot) {
 
   // 初始化管理员密码
   if (!getSetting('admin_password_hash')) {
-    setSetting('admin_password_hash', hashValue(DEFAULT_ADMIN_PASSWORD));
+    setSetting('admin_password_hash', hashPassword(DEFAULT_ADMIN_PASSWORD));
   }
   if (RESET_ADMIN_PASSWORD) {
-    setSetting('admin_password_hash', hashValue(DEFAULT_ADMIN_PASSWORD));
+    setSetting('admin_password_hash', hashPassword(DEFAULT_ADMIN_PASSWORD));
     setSetting('force_password_change', '1');
     setSetting('session_token_hash', '');
     console.warn('Admin password was reset. Remove RESET_ADMIN_PASSWORD after login.');
@@ -142,6 +142,7 @@ export function createServer(projectRoot) {
   mountApiRoutes(app, {
     activeRuns, auth, appConfig, defaultAdminUsername: DEFAULT_ADMIN_USERNAME,
     formatError, taskStore, runStore, taskRunner, fileWatcher, fileManager, upload, backupService,
+    getSetting,
   });
 
   // 静态文件

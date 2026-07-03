@@ -1,18 +1,18 @@
 import crypto from 'node:crypto';
-import { hashValue } from './utils/id.js';
+import { hashValue, hashPassword, verifyPassword } from './utils/id.js';
 
 export function createAuthContext({ getSetting, setSetting }) {
   function shouldForcePasswordChange() {
     return getSetting('force_password_change') === '1';
   }
 
-  function verifyPassword(password) {
-    const hash = getSetting('admin_password_hash');
-    return Boolean(hash) && hash === hashValue(password);
+  function verifyAdminPassword(password) {
+    const stored = getSetting('admin_password_hash');
+    return verifyPassword(password, stored);
   }
 
   function setAdminPassword(password) {
-    setSetting('admin_password_hash', hashValue(password));
+    setSetting('admin_password_hash', hashPassword(password));
     setSetting('force_password_change', '0');
   }
 
@@ -33,16 +33,26 @@ export function createAuthContext({ getSetting, setSetting }) {
       if (!token) {
         return res.status(401).json({ code: 'UNAUTHORIZED', error: '请先登录。' });
       }
+
       const tokenHash = getSetting('session_token_hash');
-      if (!tokenHash || tokenHash !== hashValue(token)) {
+      if (!tokenHash) {
         return res.status(401).json({ code: 'UNAUTHORIZED', error: '登录状态已失效。' });
       }
+
+      // timing-safe 比较
+      const providedHash = hashValue(token);
+      if (tokenHash.length !== providedHash.length ||
+          !crypto.timingSafeEqual(Buffer.from(tokenHash, 'hex'), Buffer.from(providedHash, 'hex'))) {
+        return res.status(401).json({ code: 'UNAUTHORIZED', error: '登录状态已失效。' });
+      }
+
       if (shouldForcePasswordChange() && !options.allowWhenPasswordChangeRequired) {
         return res.status(403).json({ code: 'PASSWORD_CHANGE_REQUIRED', error: '请先设置管理员密码。' });
       }
+
       next();
     };
   }
 
-  return { shouldForcePasswordChange, verifyPassword, setAdminPassword, issueSession, clearSession, requireAuth };
+  return { shouldForcePasswordChange, verifyPassword: verifyAdminPassword, setAdminPassword, issueSession, clearSession, requireAuth };
 }

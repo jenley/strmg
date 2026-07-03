@@ -5,6 +5,9 @@ import { sanitizeText } from '../utils/validators.js';
 import { isSafePathPart } from '../utils/paths.js';
 import { buildExtensionSet, hasExtension } from '../services/extensions.js';
 
+const BLOCKED_PREFIXES = ['/etc', '/root', '/proc', '/sys', '/dev', '/boot', '/var/lib', '/usr'];
+const MAX_DEPTH = 10;
+
 export function createPreviewRouter(deps) {
   const { requireAuth, defaultDownloadExtensions, defaultSubtitleExtensions } = deps;
   const router = Router();
@@ -15,6 +18,11 @@ export function createPreviewRouter(deps) {
       const extensions = sanitizeText(req.body?.extensions) || defaultDownloadExtensions;
       const strmFormat = sanitizeText(req.body?.strmFormat) || 'relative';
       const customUrlPrefix = sanitizeText(req.body?.customUrlPrefix) || '';
+
+      // 路径安全检查
+      if (BLOCKED_PREFIXES.some(bp => sourcePath === bp || sourcePath.startsWith(bp + '/'))) {
+        return res.status(403).json({ error: '不允许访问该目录' });
+      }
 
       const stat = await fs.promises.stat(sourcePath);
       if (!stat.isDirectory()) {
@@ -28,9 +36,8 @@ export function createPreviewRouter(deps) {
       const files = [];
       const subtitles = [];
 
-      await scanDir(sourcePath, '', { extensionSet, subtitleSet, files, subtitles, maxFiles: MAX_FILES });
+      await scanDir(sourcePath, '', { extensionSet, subtitleSet, files, subtitles, maxFiles: MAX_FILES, maxDepth: MAX_DEPTH });
 
-      // 为每个文件生成 STRM 内容预览
       const filePreviews = files.slice(0, 20).map(f => ({
         name: f.name,
         strmContent: buildStrmContent(f.fullPath, f.relativePath, f.name, strmFormat, customUrlPrefix),
@@ -53,14 +60,15 @@ export function createPreviewRouter(deps) {
   return router;
 }
 
-async function scanDir(dirPath, relativeDir, ctx) {
+async function scanDir(dirPath, relativeDir, ctx, depth = 0) {
+  if (depth > ctx.maxDepth) return;
   if (ctx.files.length >= ctx.maxFiles) return;
 
   let entries;
   try {
     entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
   } catch {
-    return;  // 跳过无权限目录
+    return;
   }
 
   for (const entry of entries) {
@@ -72,7 +80,14 @@ async function scanDir(dirPath, relativeDir, ctx) {
     const relDir = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
 
     if (entry.isDirectory()) {
-      await scanDir(fullPath, relDir, ctx);
+      // 检查是否为符号链接 (防止循环)
+      try {
+        const st = await fs.promises.lstat(fullPath);
+        if (st.isSymbolicLink()) continue;
+      } catch {
+        continue;
+      }
+      await scanDir(fullPath, relDir, ctx, depth + 1);
     } else if (entry.isFile()) {
       if (hasExtension(entry.name, ctx.subtitleSet)) {
         ctx.subtitles.push({ name: entry.name, fullPath, relativePath: relDir });

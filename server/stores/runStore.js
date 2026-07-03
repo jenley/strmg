@@ -21,6 +21,12 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
     if (runCountSincePrune >= 10) { pruneRuns(); runCountSincePrune = 0; }
   }
 
+  // 允许更新的列白名单
+  const ALLOWED_COLUMNS = new Set([
+    'completed_at', 'status', 'message', 'details',
+    'processed_count', 'subtitle_count', 'skipped_count', 'failure_count',
+  ]);
+
   function updateRunRecord(runId, values) {
     const normalized = { ...values };
     if (Array.isArray(values.details)) {
@@ -34,7 +40,7 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
       }
       normalized.details = JSON.stringify(values.details.slice(-300));
     }
-    const keys = Object.keys(normalized);
+    const keys = Object.keys(normalized).filter(k => ALLOWED_COLUMNS.has(k));
     if (!keys.length) return;
     db.prepare(`UPDATE runs SET ${keys.map(k => `${k}=?`).join(', ')} WHERE id=?`).run(
       ...keys.map(k => normalized[k]), runId);

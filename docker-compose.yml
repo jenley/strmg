@@ -9,6 +9,16 @@ services:
       - TZ=Asia/Shanghai
     volumes:
       - ./data:/app/data
-      - /vol1/1000/MP-data:/MP-data
-      - /vol1/1000/CloudNAS:/CloudNAS:rslave
+      - /vol1/1000/MP-data:/MP-data:ro
+      - /vol1/1000/CloudNAS:/CloudNAS:rslave,ro
     restart: unless-stopped
+    deploy:
+      resources:
+        limits:
+          memory: 512M
+          cpus: '1.0'
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"

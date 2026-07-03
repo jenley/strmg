@@ -1,26 +1,35 @@
 import crypto from 'node:crypto';
 
+const MAX_SUBSCRIBERS = 100;
+const MAX_FILE_CHANGE_SUBSCRIBERS = 50;
+
 export function createRunEventHub({ getSetting, getRunById, hashValue, sanitizeText }) {
   const runSubscribers = new Map();
-  const fileChangeSubscribers = new Set();  // 所有订阅文件变更的客户端
+  const fileChangeSubscribers = new Set();
   const HEARTBEAT_INTERVAL = 30_000;
   let heartbeatTimer = null;
 
   function startHeartbeat() {
     if (heartbeatTimer) return;
     heartbeatTimer = setInterval(() => {
-      if (!runSubscribers.size) { stopHeartbeat(); return; }
-      for (const [, subs] of runSubscribers) {
-        for (const client of subs) {
-          if (!client.socket.destroyed) {
-            try { client.socket.write(encodeFrame('', 0x9)); } catch { unsub(client); }
-          }
-        }
-      }
+      if (!runSubscribers.size && !fileChangeSubscribers.size) { stopHeartbeat(); return; }
+      pruneDeadClients();
     }, HEARTBEAT_INTERVAL);
   }
 
   function stopHeartbeat() { if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; } }
+
+  function pruneDeadClients() {
+    for (const [runId, subs] of runSubscribers) {
+      for (const client of subs) {
+        if (client.socket.destroyed) unsub(client);
+      }
+      if (!subs.size) runSubscribers.delete(runId);
+    }
+    for (const client of fileChangeSubscribers) {
+      if (client.socket.destroyed) unsub(client);
+    }
+  }
 
   function handleWebSocketUpgrade(req, socket) {
     if (!req.url?.startsWith('/ws/runs')) { socket.destroy(); return; }
@@ -35,7 +44,7 @@ export function createRunEventHub({ getSetting, getRunById, hashValue, sanitizeT
     const accept = crypto.createHash('sha1').update(`${key}258EAFA5-E914-47DA-95CA-C5AB0DC85B11`).digest('base64');
     socket.write(['HTTP/1.1 101 Switching Protocols','Upgrade: websocket','Connection: Upgrade',`Sec-WebSocket-Accept: ${accept}`,'',''].join('\r\n'));
 
-    const client = { socket, runId: '' };
+    const client = { socket, runId: '', fileChanges: false };
     socket.on('data', (buffer) => {
       const msg = decodeFrame(buffer);
       if (!msg) return;
@@ -44,13 +53,19 @@ export function createRunEventHub({ getSetting, getRunById, hashValue, sanitizeT
         if (payload?.type === 'subscribeRun') {
           const runId = sanitizeText(payload.runId);
           if (!runId) return;
-          unsub(client); client.runId = runId;
+          unsub(client);
+          // 限制订阅数
+          let totalSubs = 0;
+          for (const subs of runSubscribers.values()) totalSubs += subs.size;
+          if (totalSubs >= MAX_SUBSCRIBERS) return;
+          client.runId = runId;
           if (!runSubscribers.has(runId)) runSubscribers.set(runId, new Set());
           runSubscribers.get(runId).add(client);
           const run = getRunById(runId);
-          if (run) sendJson(socket, { type: 'runSnapshot', run });
+          if (run) sendJson(client.socket, { type: 'runSnapshot', run });
         } else if (payload?.type === 'subscribeFileChanges') {
           unsub(client);
+          if (fileChangeSubscribers.size >= MAX_FILE_CHANGE_SUBSCRIBERS) return;
           client.fileChanges = true;
           fileChangeSubscribers.add(client);
         }
@@ -78,20 +93,22 @@ export function createRunEventHub({ getSetting, getRunById, hashValue, sanitizeT
     if (!subs?.size) return;
     const run = getRunById(runId);
     if (!run) return;
-    for (const client of subs) sendJson(client.socket, { type: 'runSnapshot', run });
+    for (const client of subs) {
+      if (!sendJson(client.socket, { type: 'runSnapshot', run })) unsub(client);
+    }
   }
 
   function broadcastRunPatch(runId, patch) {
     const subs = runSubscribers.get(runId);
     if (!subs?.size) return;
-    for (const client of subs) sendJson(client.socket, { type: 'runPatch', runId, patch });
+    for (const client of subs) {
+      if (!sendJson(client.socket, { type: 'runPatch', runId, patch })) unsub(client);
+    }
   }
 
   function broadcastFileChange(taskId, change) {
     for (const client of fileChangeSubscribers) {
-      if (!client.socket.destroyed) {
-        sendJson(client.socket, { type: 'fileChange', taskId, change });
-      }
+      if (!sendJson(client.socket, { type: 'fileChange', taskId, change })) unsub(client);
     }
   }
 
@@ -99,8 +116,13 @@ export function createRunEventHub({ getSetting, getRunById, hashValue, sanitizeT
 }
 
 function sendJson(socket, payload) {
-  if (socket.destroyed) return;
-  socket.write(encodeFrame(JSON.stringify(payload)));
+  if (socket.destroyed) return false;
+  try {
+    socket.write(encodeFrame(JSON.stringify(payload)));
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 function encodeFrame(message, opcode = 0x1) {

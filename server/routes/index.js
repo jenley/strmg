@@ -12,7 +12,7 @@ export function mountApiRoutes(app, ctx) {
   const {
     activeRuns, auth, appConfig, defaultAdminUsername,
     formatError, taskStore, runStore, taskRunner, fileWatcher, fileManager, upload,
-    backupService,
+    backupService, getSetting,
   } = ctx;
 
   app.get('/api/health', (_req, res) => {
@@ -78,6 +78,7 @@ export function mountApiRoutes(app, ctx) {
 
   app.use('/api/browse', createBrowseRouter({
     requireAuth: auth.requireAuth,
+    getSetting,
   }));
 
   app.use('/api/preview', createPreviewRouter({

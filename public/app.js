@@ -2,6 +2,7 @@ let token = localStorage.getItem('strmg.token');
 let currentView = 'tasks';
 let viewStack = [];
 let wsConnection = null;
+let wsReconnectDelay = 3000;
 let fileChangeLog = [];  // 最近的文件变更记录
 
 // ===== WebSocket 文件变更监听 =====
@@ -14,7 +15,12 @@ function connectFileChangeWS() {
   const ws = new WebSocket(`${protocol}//${location.host}/ws/runs?token=${wsToken}`);
 
   ws.onopen = () => {
-    ws.send(JSON.stringify({ type: 'subscribeFileChanges' }));
+    wsReconnectDelay = 3000;  // 重置退避
+    try {
+      ws.send(JSON.stringify({ type: 'subscribeFileChanges' }));
+    } catch {
+      ws.close();
+    }
   };
 
   ws.onmessage = (event) => {
@@ -28,8 +34,9 @@ function connectFileChangeWS() {
 
   ws.onclose = () => {
     wsConnection = null;
-    // 3 秒后重连
-    setTimeout(connectFileChangeWS, 3000);
+    // 指数退避重连 (3s → 6s → 12s → ... → 60s)
+    setTimeout(connectFileChangeWS, wsReconnectDelay);
+    wsReconnectDelay = Math.min(wsReconnectDelay * 2, 60000);
   };
 
   ws.onerror = () => {
@@ -63,7 +70,8 @@ async function api(path, options = {}) {
   }
   const res = await fetch(path, { ...options, headers });
   if (res.status === 204) return null;
-  const data = await res.json();
+  let data;
+  try { data = await res.json(); } catch { throw new Error(`HTTP ${res.status}`); }
   if (!res.ok) throw new Error(data.error || data.errors?.join(', ') || '请求失败');
   return data;
 }
@@ -82,6 +90,8 @@ function toast(msg) {
 let confirmResolveFn = null;
 function confirm(msg, okText = '确认', okClass = 'btn-danger') {
   return new Promise(resolve => {
+    // 如果已有待处理的 confirm, 先拒绝它
+    if (confirmResolveFn) confirmResolveFn(false);
     document.getElementById('confirm-message').textContent = msg;
     const okBtn = document.getElementById('confirm-ok');
     okBtn.textContent = okText;
@@ -93,10 +103,12 @@ function confirm(msg, okText = '确认', okClass = 'btn-danger') {
 function confirmResolve(val) {
   document.getElementById('confirm-overlay').style.display = 'none';
   confirmResolveFn?.(val);
+  confirmResolveFn = null;
 }
 
 // ===== Utils =====
 function esc(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+function escJs(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r'); }
 function formatTime(iso) { return iso ? new Date(iso).toLocaleString('zh-CN') : '—'; }
 function formatSize(bytes) {
   if (!bytes) return '—';
@@ -482,14 +494,14 @@ async function loadPathBrowser(field, browsePath) {
     let html = '<div class="path-browser">';
     html += `<div class="path-browser-breadcrumb">`;
     if (data.parent) {
-      html += `<button onclick="loadPathBrowser('${field}', '${esc(data.parent)}')">← 返回上级</button>`;
+      html += `<button onclick="loadPathBrowser('${field}', '${escJs(data.parent)}')">← 返回上级</button>`;
     }
     html += `<span>${esc(data.path)}</span>`;
     html += '</div>';
 
     if (data.directories.length) {
       for (const dir of data.directories) {
-        html += `<button class="path-browser-item" onclick="selectPath('${field}', '${esc(dir.path)}')">
+        html += `<button class="path-browser-item" onclick="selectPath('${field}', '${escJs(dir.path)}')">
           <span class="path-browser-item-icon">📁</span>
           <span>${esc(dir.name)}</span>
         </button>`;
@@ -590,7 +602,10 @@ function toggleCollapse(header) {
   header.setAttribute('aria-expanded', header.classList.contains('open'));
 }
 
+let savingTask = false;
 async function saveTask(editId) {
+  if (savingTask) return;
+  savingTask = true;
   const cronPreset = document.getElementById('te-cron-preset').value;
   const cronValue = cronPreset === '__custom__' ? (document.getElementById('te-cron')?.value || '') : cronPreset;
 
@@ -618,7 +633,7 @@ async function saveTask(editId) {
     toast(editId ? '已保存' : '已创建');
     goBack();
     loadTasksView();
-  } catch (err) { toast(err.message); }
+  } catch (err) { toast(err.message); } finally { savingTask = false; }
 }
 
 // ===== Runs =====

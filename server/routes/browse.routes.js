@@ -4,8 +4,11 @@ import path from 'node:path';
 import { sanitizeText } from '../utils/validators.js';
 import { isSafePathPart } from '../utils/paths.js';
 
+// 敏感目录黑名单
+const BLOCKED_PREFIXES = ['/etc', '/root', '/proc', '/sys', '/dev', '/boot', '/var/lib', '/usr'];
+
 export function createBrowseRouter(deps) {
-  const { requireAuth } = deps;
+  const { requireAuth, getSetting } = deps;
   const router = Router();
 
   router.get('/', requireAuth(), async (req, res) => {
@@ -13,7 +16,11 @@ export function createBrowseRouter(deps) {
       const rawPath = sanitizeText(req.query.path) || '/';
       const resolved = path.resolve(rawPath);
 
-      // 安全检查: 不允许浏览敏感目录
+      // 路径安全检查
+      if (BLOCKED_PREFIXES.some(bp => resolved === bp || resolved.startsWith(bp + '/'))) {
+        return res.status(403).json({ error: '不允许访问该目录' });
+      }
+
       const stat = await fs.promises.stat(resolved);
       if (!stat.isDirectory()) {
         return res.status(400).json({ error: '不是目录' });
@@ -25,15 +32,10 @@ export function createBrowseRouter(deps) {
       for (const entry of entries) {
         if (!entry.isDirectory()) continue;
         if (!isSafePathPart(entry.name)) continue;
-        if (entry.name.startsWith('.')) continue;  // 跳过隐藏目录
-
-        directories.push({
-          name: entry.name,
-          path: path.join(resolved, entry.name),
-        });
+        if (entry.name.startsWith('.')) continue;
+        directories.push({ name: entry.name, path: path.join(resolved, entry.name) });
       }
 
-      // 按名称排序
       directories.sort((a, b) => a.name.localeCompare(b.name, 'zh-CN'));
 
       const parent = path.dirname(resolved);
