@@ -1,0 +1,12 @@
+services:
+  strmg:
+    build: .
+    container_name: strmg
+    ports:
+      - "4200:4200"
+    environment:
+      - DATABASE_PATH=/app/data/database.sqlite
+      - TZ=Asia/Shanghai
+    volumes:
+      - ./data:/app/data
+    restart: unless-stopped

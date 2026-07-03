@@ -1,0 +1,125 @@
+:root {
+  --bg: #faf8f5;
+  --surface: #ffffff;
+  --border: #e8e2d9;
+  --text: #2c2419;
+  --text-secondary: #8a7e6d;
+  --primary: #c07a3e;
+  --primary-hover: #a8682e;
+  --danger: #d94f4f;
+  --success: #4caf50;
+  --radius: 12px;
+  --shadow: 0 1px 3px rgba(0,0,0,0.06);
+}
+
+* { margin: 0; padding: 0; box-sizing: border-box; }
+
+body {
+  font-family: -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+  background: var(--bg);
+  color: var(--text);
+  line-height: 1.6;
+}
+
+/* 登录页 */
+.login-card {
+  max-width: 360px;
+  margin: 20vh auto;
+  padding: 40px;
+  background: var(--surface);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+  text-align: center;
+}
+.login-card h1 { font-size: 28px; margin-bottom: 4px; }
+.login-card .subtitle { color: var(--text-secondary); margin-bottom: 24px; }
+.login-card input {
+  width: 100%; padding: 10px 14px; margin-bottom: 12px;
+  border: 1px solid var(--border); border-radius: 8px;
+  font-size: 14px; outline: none;
+}
+.login-card input:focus { border-color: var(--primary); }
+.login-card button {
+  width: 100%; padding: 10px; background: var(--primary); color: white;
+  border: none; border-radius: 8px; font-size: 14px; cursor: pointer;
+}
+.login-card button:hover { background: var(--primary-hover); }
+
+/* 主布局 */
+#main-page { display: flex; min-height: 100vh; }
+
+#sidebar {
+  width: 220px; background: var(--surface); border-right: 1px solid var(--border);
+  padding: 20px 12px; display: flex; flex-direction: column; gap: 4px;
+}
+.brand { font-size: 20px; font-weight: 700; padding: 8px 12px; margin-bottom: 12px; }
+.nav-btn {
+  display: block; width: 100%; padding: 8px 12px; text-align: left;
+  background: none; border: none; border-radius: 8px;
+  font-size: 14px; color: var(--text); cursor: pointer;
+}
+.nav-btn:hover { background: var(--bg); }
+.nav-btn.active { background: var(--primary); color: white; }
+.nav-spacer { flex: 1; }
+
+#content { flex: 1; padding: 32px; }
+
+/* 通用组件 */
+.btn {
+  padding: 8px 16px; border: none; border-radius: 8px;
+  font-size: 13px; cursor: pointer; display: inline-flex; align-items: center; gap: 6px;
+}
+.btn-primary { background: var(--primary); color: white; }
+.btn-primary:hover { background: var(--primary-hover); }
+.btn-danger { background: var(--danger); color: white; }
+.btn-ghost { background: none; color: var(--text); border: 1px solid var(--border); }
+
+.card {
+  background: var(--surface); border: 1px solid var(--border);
+  border-radius: var(--radius); padding: 20px; margin-bottom: 16px;
+  box-shadow: var(--shadow);
+}
+
+table { width: 100%; border-collapse: collapse; }
+th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); }
+th { font-weight: 600; font-size: 13px; color: var(--text-secondary); }
+
+.badge {
+  display: inline-block; padding: 2px 8px; border-radius: 10px;
+  font-size: 12px; font-weight: 500;
+}
+.badge-success { background: #e8f5e9; color: #2e7d32; }
+.badge-error { background: #fce4ec; color: #c62828; }
+.badge-running { background: #fff3e0; color: #e65100; }
+
+/* 弹窗 */
+.modal-overlay {
+  position: fixed; inset: 0; background: rgba(0,0,0,0.3);
+  display: flex; align-items: center; justify-content: center; z-index: 100;
+}
+.modal-content {
+  background: var(--surface); border-radius: var(--radius);
+  padding: 24px; max-width: 520px; width: 90%; max-height: 80vh; overflow-y: auto;
+}
+
+/* 日志区域 */
+.log-area {
+  background: #1e1e1e; color: #d4d4d4; padding: 16px;
+  border-radius: 8px; font-family: monospace; font-size: 13px;
+  max-height: 400px; overflow-y: auto; white-space: pre-wrap;
+}
+
+/* 表单 */
+.form-group { margin-bottom: 16px; }
+.form-group label { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
+.form-group input, .form-group select {
+  width: 100%; padding: 8px 12px; border: 1px solid var(--border);
+  border-radius: 8px; font-size: 14px; outline: none;
+}
+.form-group input:focus, .form-group select:focus { border-color: var(--primary); }
+.form-actions { display: flex; gap: 8px; justify-content: flex-end; margin-top: 20px; }
+
+code {
+  background: var(--bg); padding: 2px 6px; border-radius: 4px;
+  font-size: 13px;
+}
