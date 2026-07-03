@@ -630,6 +630,15 @@ async function loadRunsView() {
   runsCache = await api('/api/runs');
   const container = document.getElementById('view-runs');
 
+  // 清空按钮
+  let clearBtnHtml = '';
+  if (runsCache.length > 0) {
+    clearBtnHtml = `
+      <div style="display:flex;justify-content:flex-end;margin-bottom:12px">
+        <button class="btn btn-ghost btn-sm btn-text-danger" onclick="clearAllRuns()">清空全部</button>
+      </div>`;
+  }
+
   // 文件变更日志
   let changeLogHtml = '';
   if (fileChangeLog.length > 0) {
@@ -650,7 +659,7 @@ async function loadRunsView() {
     return;
   }
 
-  container.innerHTML = changeLogHtml + runsCache.map(r => `
+  container.innerHTML = clearBtnHtml + changeLogHtml + runsCache.map(r => `
     <button class="card run-card run-${r.status}" onclick="openRunDetail('${r.id}')">
       <div class="run-card-header">
         <span class="run-card-status">${statusIcon(r.status)}</span>
@@ -719,6 +728,15 @@ async function deleteRun(id) {
     await api(`/api/runs/${id}`, { method: 'DELETE' });
     toast('已删除');
     goBack();
+    loadRunsView();
+  } catch (err) { toast(err.message); }
+}
+
+async function clearAllRuns() {
+  if (!await confirm('确认清空所有运行记录？运行中的任务不受影响。')) return;
+  try {
+    const result = await api('/api/runs/clear', { method: 'POST' });
+    toast(`已清空 ${result.deletedCount} 条记录`);
     loadRunsView();
   } catch (err) { toast(err.message); }
 }

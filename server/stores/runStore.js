@@ -90,6 +90,14 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
     db.prepare(`DELETE FROM runs WHERE id NOT IN (SELECT id FROM runs ORDER BY started_at DESC LIMIT ?)`).run(getMaxRunHistory());
   }
 
+  function clearAllRuns() {
+    return db.transaction(() => {
+      db.prepare("DELETE FROM run_logs WHERE run_id IN (SELECT id FROM runs WHERE status != 'running')").run();
+      const result = db.prepare("DELETE FROM runs WHERE status != 'running'").run();
+      return Number(result.changes || 0);
+    })();
+  }
+
   function cleanupExpiredRuns() {
     if (!getLogCleanupEnabled()) return 0;
     const cutoff = new Date(Date.now() - getLogRetentionDays() * 86400000).toISOString();
@@ -99,5 +107,5 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
     })();
   }
 
-  return { createRunRecord, updateRunRecord, appendRunLog, loadRuns, loadRunsByTask, getRunById, deleteRunRecords, cleanupExpiredRuns };
+  return { createRunRecord, updateRunRecord, appendRunLog, loadRuns, loadRunsByTask, getRunById, deleteRunRecords, clearAllRuns, cleanupExpiredRuns };
 }

@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 export function createRunsRouter(deps) {
-  const { requireAuth, loadRuns, getRunById, deleteRunRecords } = deps;
+  const { requireAuth, loadRuns, getRunById, deleteRunRecords, clearAllRuns } = deps;
   const router = Router();
 
   router.get('/', requireAuth(), (_req, res) => {
@@ -23,6 +23,11 @@ export function createRunsRouter(deps) {
 
   router.post('/bulk-delete', requireAuth(), (req, res) => {
     try { const count = deleteRunRecords(req.body?.ids || []); res.json({ deletedCount: count }); }
+    catch (e) { res.status(e.status || 500).json({ error: e.message }); }
+  });
+
+  router.post('/clear', requireAuth(), (_req, res) => {
+    try { const count = clearAllRuns(); res.json({ deletedCount: count }); }
     catch (e) { res.status(e.status || 500).json({ error: e.message }); }
   });
 

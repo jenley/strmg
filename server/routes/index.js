@@ -57,6 +57,7 @@ export function mountApiRoutes(app, ctx) {
     loadRuns: () => runStore.loadRuns(),
     getRunById: (id) => runStore.getRunById(id),
     deleteRunRecords: runStore.deleteRunRecords,
+    clearAllRuns: runStore.clearAllRuns,
   }));
 
   app.use('/api/files', createFilesRouter({
