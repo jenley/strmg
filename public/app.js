@@ -176,10 +176,10 @@ document.getElementById('setup-form').addEventListener('submit', async (e) => {
 });
 
 // ===== Navigation =====
-const MAIN_VIEWS = ['tasks', 'runs', 'files', 'settings', 'backup'];
+const MAIN_VIEWS = ['tasks', 'runs', 'settings'];
 const VIEW_TITLES = {
-  tasks: '任务管理', runs: '运行记录', files: '文件管理',
-  settings: '系统设置', backup: '备份恢复',
+  tasks: '任务管理', runs: '运行记录',
+  settings: '系统设置',
   'task-edit': '编辑任务', 'run-detail': '运行详情',
 };
 
@@ -228,9 +228,7 @@ async function loadView(view) {
   switch (view) {
     case 'tasks': return loadTasksView();
     case 'runs': return loadRunsView();
-    case 'files': return loadFilesView();
     case 'settings': return loadSettingsView();
-    case 'backup': return loadBackupView();
   }
 }
 
@@ -246,20 +244,8 @@ async function loadTasksView() {
   tasksCache = await api('/api/tasks');
   const container = document.getElementById('view-tasks');
 
-  // 文件变更日志
-  let changeLogHtml = '';
-  if (fileChangeLog.length > 0) {
-    const recent = fileChangeLog.slice(0, 5);
-    changeLogHtml = `
-      <div class="card" style="margin-bottom:12px;padding:10px 14px;cursor:default">
-        <div style="font-size:12px;font-weight:500;color:var(--text-2);margin-bottom:6px">最近文件变更</div>
-        ${recent.map(c => `<div style="font-size:12px;color:var(--text-3);line-height:1.6">${c.time} ${esc(c.message)}</div>`).join('')}
-      </div>`;
-  }
-
   if (!tasksCache.length) {
     container.innerHTML = `
-      ${changeLogHtml}
       <div class="empty-state">
         <div class="empty-state-icon">○</div>
         <div class="empty-state-text">暂无任务<br>点击右上角 + 创建</div>
@@ -267,7 +253,7 @@ async function loadTasksView() {
     return;
   }
 
-  container.innerHTML = changeLogHtml + tasksCache.map(t => `
+  container.innerHTML = tasksCache.map(t => `
     <button class="card ${t.enabled ? '' : 'task-disabled'}" onclick="openTaskEdit('${t.id}')">
       <div class="task-card-name">${esc(t.name)}</div>
       <div class="task-card-path">${esc(t.sourcePath)} → ${esc(t.targetPath)}</div>
@@ -644,7 +630,18 @@ async function loadRunsView() {
   runsCache = await api('/api/runs');
   const container = document.getElementById('view-runs');
 
-  if (!runsCache.length) {
+  // 文件变更日志
+  let changeLogHtml = '';
+  if (fileChangeLog.length > 0) {
+    const recent = fileChangeLog.slice(0, 10);
+    changeLogHtml = `
+      <div class="card" style="margin-bottom:12px;padding:10px 14px;cursor:default">
+        <div style="font-size:12px;font-weight:500;color:var(--text-2);margin-bottom:6px">最近文件变更</div>
+        ${recent.map(c => `<div style="font-size:12px;color:var(--text-3);line-height:1.6">${c.time} ${esc(c.message)}</div>`).join('')}
+      </div>`;
+  }
+
+  if (!runsCache.length && !fileChangeLog.length) {
     container.innerHTML = `
       <div class="empty-state">
         <div class="empty-state-icon">○</div>
@@ -653,7 +650,7 @@ async function loadRunsView() {
     return;
   }
 
-  container.innerHTML = runsCache.map(r => `
+  container.innerHTML = changeLogHtml + runsCache.map(r => `
     <button class="card run-card run-${r.status}" onclick="openRunDetail('${r.id}')">
       <div class="run-card-header">
         <span class="run-card-status">${statusIcon(r.status)}</span>
@@ -726,78 +723,6 @@ async function deleteRun(id) {
   } catch (err) { toast(err.message); }
 }
 
-// ===== Files =====
-let fileRoots = [], fileEntries = [], fileRootFilter = '', fileCurrentDir = '';
-
-async function loadFilesView() {
-  document.getElementById('topbar-action').style.display = 'none';
-
-  const payload = await api(`/api/files?rootId=${encodeURIComponent(fileRootFilter)}&directory=${encodeURIComponent(fileCurrentDir)}`);
-  fileRoots = payload.roots;
-  fileEntries = payload.entries;
-  fileRootFilter = payload.currentRootId || '';
-  fileCurrentDir = payload.currentDirectory || '';
-
-  const container = document.getElementById('view-files');
-  let html = '';
-
-  if (fileRoots.length > 1) {
-    html += `<div class="file-select">
-      <select onchange="fileRootFilter=this.value;fileCurrentDir='';loadFilesView()">
-        ${fileRoots.map(r => `<option value="${r.id}" ${r.id===fileRootFilter?'selected':''}>${esc(r.targetPath)}</option>`).join('')}
-      </select>
-    </div>`;
-  }
-
-  if (payload.parentDirectory !== null) {
-    html += `<div class="file-breadcrumb">
-      <button onclick="fileCurrentDir='${payload.parentDirectory||''}';loadFilesView()">← 返回上级</button>
-      ${fileCurrentDir ? `<span class="text-3 text-sm">/ ${esc(fileCurrentDir)}</span>` : ''}
-    </div>`;
-  }
-
-  if (fileEntries.length) {
-    html += '<div class="file-list" role="list">';
-    for (const e of fileEntries) {
-      const icon = e.type === 'directory' ? '📁' : (e.name.endsWith('.strm') ? '◻' : '◻');
-      const clickAction = e.type === 'directory'
-        ? `onclick="fileCurrentDir='${e.relativePath}';loadFilesView()"`
-        : (e.name.endsWith('.strm') ? `onclick="viewStrm('${e.relativePath}')"` : '');
-      html += `
-        <button class="file-row" ${clickAction} role="listitem">
-          <span class="file-icon" aria-hidden="true">${icon}</span>
-          <span class="file-name">${esc(e.name)}</span>
-          <span class="file-size">${e.type === 'file' ? formatSize(e.size) : ''}</span>
-        </button>`;
-    }
-    html += '</div>';
-  } else {
-    html += `<div class="empty-state"><div class="empty-state-text">空目录</div></div>`;
-  }
-
-  container.innerHTML = html;
-}
-
-async function viewStrm(relPath) {
-  try {
-    const content = await api(`/api/files/content?rootId=${encodeURIComponent(fileRootFilter)}&relativePath=${encodeURIComponent(relPath)}`);
-    const container = document.getElementById('view-run-detail');
-    container.innerHTML = `
-      <div class="detail-section">
-        <div class="detail-label">文件名</div>
-        <div class="detail-value">${esc(content.name)}</div>
-      </div>
-      <div class="detail-section">
-        <div class="detail-label">内容</div>
-        <div class="log-area">${esc(content.content)}</div>
-      </div>
-      <div class="text-3 text-xs mt-8">更新于 ${formatTime(content.updatedAt)}</div>
-    `;
-    pushView('run-detail');
-    document.getElementById('topbar-title').textContent = content.name;
-  } catch (err) { toast(err.message); }
-}
-
 // ===== Settings =====
 async function loadSettingsView() {
   document.getElementById('topbar-action').style.display = 'none';
@@ -817,19 +742,41 @@ async function loadSettingsView() {
           <span class="settings-label">时区</span>
           <span class="settings-value">${esc(config.timezone)}</span>
         </div>
+        <div class="settings-row">
+          <span class="settings-label">日志自动清理</span>
+          <input type="checkbox" class="toggle" id="set-cleanup" ${config.logCleanupEnabled ? 'checked' : ''}>
+        </div>
+        <div class="settings-row">
+          <span class="settings-label">日志保留天数</span>
+          <span class="settings-value">${config.logRetentionDays} 天</span>
+        </div>
       </div>
     </div>
 
     <div class="settings-group">
-      <div class="settings-group-title">日志管理</div>
+      <div class="settings-group-title">修改密码</div>
       <div class="settings-list">
-        <div class="settings-row">
-          <span class="settings-label">自动清理</span>
-          <input type="checkbox" class="toggle" id="set-cleanup" ${config.logCleanupEnabled ? 'checked' : ''}>
+        <div class="settings-row" style="height:auto;padding:12px 14px;flex-direction:column;gap:8px;align-items:stretch">
+          <input type="password" id="set-new-pw" placeholder="新密码（至少 8 位）" style="height:40px;padding:0 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);font-size:14px;font-family:var(--font);outline:none">
+          <input type="password" id="set-confirm-pw" placeholder="确认新密码" style="height:40px;padding:0 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);font-size:14px;font-family:var(--font);outline:none">
+          <button class="btn btn-primary btn-sm" onclick="changePassword()">修改密码</button>
         </div>
-        <div class="settings-row">
-          <span class="settings-label">保留天数</span>
-          <span class="settings-value">${config.logRetentionDays} 天</span>
+      </div>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-group-title">备份恢复</div>
+      <div class="settings-list">
+        <div class="settings-row clickable" onclick="exportBackup()">
+          <span class="settings-label">导出备份</span>
+          <span class="settings-value">导出 JSON →</span>
+        </div>
+        <div class="settings-row" style="height:auto;padding:12px 14px;flex-direction:column;gap:8px;align-items:stretch">
+          <div style="font-size:13px;color:var(--text-2)">导入将覆盖当前所有数据</div>
+          <div style="display:flex;gap:8px;align-items:center">
+            <input type="file" id="backup-file" accept=".json" style="font-size:13px;font-family:var(--font);flex:1">
+            <button class="btn btn-primary btn-sm" onclick="importBackup()">导入</button>
+          </div>
         </div>
       </div>
     </div>
@@ -854,6 +801,20 @@ async function saveSettings() {
   } catch (err) { toast(err.message); }
 }
 
+async function changePassword() {
+  const newPw = document.getElementById('set-new-pw').value;
+  const confirmPw = document.getElementById('set-confirm-pw').value;
+  if (newPw.length < 8) { toast('密码至少 8 位'); return; }
+  if (newPw !== confirmPw) { toast('两次密码不一致'); return; }
+  try {
+    const res = await api('/api/auth/password', { method: 'PUT', body: { newPassword: newPw } });
+    token = res.token; localStorage.setItem('strmg.token', token);
+    document.getElementById('set-new-pw').value = '';
+    document.getElementById('set-confirm-pw').value = '';
+    toast('密码已修改');
+  } catch (err) { toast(err.message); }
+}
+
 async function doLogout() {
   if (!await confirm('确认退出登录？', '退出', 'btn-primary')) return;
   try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
@@ -863,30 +824,6 @@ async function doLogout() {
 }
 
 // ===== Backup =====
-function loadBackupView() {
-  document.getElementById('topbar-action').style.display = 'none';
-
-  const container = document.getElementById('view-backup');
-  container.innerHTML = `
-    <div class="backup-card">
-      <div class="backup-card-icon">↑</div>
-      <div class="backup-card-title">导出备份</div>
-      <div class="backup-card-desc">导出所有任务和系统配置</div>
-      <button class="btn btn-primary" onclick="exportBackup()">导出 JSON</button>
-    </div>
-
-    <div class="backup-card">
-      <div class="backup-card-icon">↓</div>
-      <div class="backup-card-title">导入备份</div>
-      <div class="backup-card-desc">将覆盖当前所有数据</div>
-      <div class="backup-file-input">
-        <input type="file" id="backup-file" accept=".json">
-      </div>
-      <button class="btn btn-primary" onclick="importBackup()">导入</button>
-    </div>
-  `;
-}
-
 async function exportBackup() {
   try {
     const data = await api('/api/backup/export');
