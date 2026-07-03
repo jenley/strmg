@@ -5,15 +5,17 @@
   --border-strong: #e5e2dd;
   --text: #1a1816;
   --text-2: #75706a;
-  --text-3: #7a756f;
-  --accent: #3b82f6;
-  --accent-soft: #eff6ff;
+  --text-3: #6e6963;
+  --accent: #b08040;
+  --accent-soft: #f8f0e4;
   --danger: #dc4444;
   --danger-soft: #fdf2f2;
   --success: #20a050;
   --success-soft: #f0faf4;
   --warn: #d09010;
   --warn-soft: #fdf8eb;
+  --log-bg: #1a1816;
+  --log-text: #d4d0cc;
   --radius: 12px;
   --radius-sm: 8px;
   --radius-xs: 6px;
@@ -31,15 +33,17 @@
     --border-strong: #3a3835;
     --text: #e8e6e3;
     --text-2: #9a9590;
-    --text-3: #6e6a65;
-    --accent: #60a5fa;
-    --accent-soft: #1e293b;
+    --text-3: #8a8580;
+    --accent: #c89050;
+    --accent-soft: #2a2018;
     --danger: #f06060;
     --danger-soft: #2d1515;
     --success: #40c070;
     --success-soft: #152d1a;
     --warn: #e0a820;
     --warn-soft: #2d2510;
+    --log-bg: #0f0e0d;
+    --log-text: #c8c4bf;
   }
 }
 
@@ -154,7 +158,7 @@ body {
   align-items: center;
   justify-content: center;
   gap: 6px;
-  transition: all 0.15s;
+  transition: background 0.15s, opacity 0.15s;
   white-space: nowrap;
 }
 
@@ -388,6 +392,7 @@ body {
 
 .badge-on { background: var(--success-soft); color: var(--success); }
 .badge-off { background: var(--danger-soft); color: var(--danger); }
+.badge-watch { background: var(--accent-soft); color: var(--accent); }
 
 /* ===== 运行记录卡片 ===== */
 .run-card {
@@ -504,8 +509,8 @@ body {
 
 /* 日志区域 */
 .log-area {
-  background: var(--text);
-  color: #d4d4d4;
+  background: var(--log-bg);
+  color: var(--log-text);
   padding: 14px;
   border-radius: var(--radius-sm);
   font-family: var(--font-mono);
@@ -927,6 +932,25 @@ body {
 .text-xs { font-size: 11px; }
 .mono { font-family: var(--font-mono); }
 
+/* ===== 文件变更日志 ===== */
+.change-log-card {
+  padding: 10px 14px;
+  cursor: default;
+}
+
+.change-log-title {
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  margin-bottom: 6px;
+}
+
+.change-log-entry {
+  font-size: 12px;
+  color: var(--text-3);
+  line-height: 1.6;
+}
+
 /* ===== 路径浏览器 ===== */
 .path-browser {
   border: 1px solid var(--border-strong);
@@ -1104,4 +1128,42 @@ body {
 
 .input-with-btn .btn {
   flex-shrink: 0;
+}
+
+/* ===== 设置页内嵌表单 ===== */
+.settings-form-input {
+  height: 40px;
+  padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  font-family: var(--font);
+  background: var(--surface);
+  color: var(--text);
+  outline: none;
+  width: 100%;
+}
+
+.settings-form-input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.settings-inline-form {
+  height: auto;
+  padding: 12px 14px;
+  flex-direction: column;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.settings-hint {
+  font-size: 13px;
+  color: var(--text-2);
+}
+
+.settings-inline-row {
+  display: flex;
+  gap: 8px;
+  align-items: center;
 }

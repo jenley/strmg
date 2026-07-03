@@ -259,7 +259,7 @@ async function loadTasksView() {
       <div class="task-card-path">${esc(t.sourcePath)} → ${esc(t.targetPath)}</div>
       <div class="task-card-meta">
         <span class="badge ${t.enabled ? 'badge-on' : 'badge-off'}">${t.enabled ? '启用' : '禁用'}</span>
-        ${t.watchEnabled ? '<span class="badge" style="background:var(--accent-soft);color:var(--accent)">监控中</span>' : ''}
+        ${t.watchEnabled ? '<span class="badge badge-watch">监控中</span>' : ''}
         <span>${cronToLabel(t.cron)}</span>
         <span>${t.strmFormat}</span>
       </div>
@@ -644,9 +644,9 @@ async function loadRunsView() {
   if (fileChangeLog.length > 0) {
     const recent = fileChangeLog.slice(0, 10);
     changeLogHtml = `
-      <div class="card" style="margin-bottom:12px;padding:10px 14px;cursor:default">
-        <div style="font-size:12px;font-weight:500;color:var(--text-2);margin-bottom:6px">最近文件变更</div>
-        ${recent.map(c => `<div style="font-size:12px;color:var(--text-3);line-height:1.6">${c.time} ${esc(c.message)}</div>`).join('')}
+      <div class="card change-log-card">
+        <div class="change-log-title">最近文件变更</div>
+        ${recent.map(c => `<div class="change-log-entry">${c.time} ${esc(c.message)}</div>`).join('')}
       </div>`;
   }
 
@@ -778,9 +778,9 @@ async function loadSettingsView() {
     <div class="settings-group">
       <div class="settings-group-title">修改密码</div>
       <div class="settings-list">
-        <div class="settings-row" style="height:auto;padding:12px 14px;flex-direction:column;gap:8px;align-items:stretch">
-          <input type="password" id="set-new-pw" placeholder="新密码（至少 8 位）" style="height:40px;padding:0 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);font-size:14px;font-family:var(--font);outline:none">
-          <input type="password" id="set-confirm-pw" placeholder="确认新密码" style="height:40px;padding:0 12px;border:1px solid var(--border-strong);border-radius:var(--radius-sm);font-size:14px;font-family:var(--font);outline:none">
+        <div class="settings-row settings-inline-form">
+          <input type="password" id="set-new-pw" placeholder="新密码（至少 8 位）" class="settings-form-input">
+          <input type="password" id="set-confirm-pw" placeholder="确认新密码" class="settings-form-input">
           <button class="btn btn-primary btn-sm" onclick="changePassword()">修改密码</button>
         </div>
       </div>
@@ -793,10 +793,10 @@ async function loadSettingsView() {
           <span class="settings-label">导出备份</span>
           <span class="settings-value">导出 JSON →</span>
         </div>
-        <div class="settings-row" style="height:auto;padding:12px 14px;flex-direction:column;gap:8px;align-items:stretch">
-          <div style="font-size:13px;color:var(--text-2)">导入将覆盖当前所有数据</div>
-          <div style="display:flex;gap:8px;align-items:center">
-            <input type="file" id="backup-file" accept=".json" style="font-size:13px;font-family:var(--font);flex:1">
+        <div class="settings-row settings-inline-form">
+          <div class="settings-hint">导入将覆盖当前所有数据</div>
+          <div class="settings-inline-row">
+            <input type="file" id="backup-file" accept=".json" style="flex:1;font-size:13px;font-family:var(--font)">
             <button class="btn btn-primary btn-sm" onclick="importBackup()">导入</button>
           </div>
         </div>
