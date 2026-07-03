@@ -363,13 +363,15 @@ function openTaskEdit(editId) {
     </div>
   `;
 
-  document.getElementById('topbar-title').textContent = isEdit ? '编辑任务' : '新建任务';
-  document.getElementById('topbar-back').style.display = '';
-  document.getElementById('topbar-action').style.display = 'none';
-
   MAIN_VIEWS.forEach(v => { document.getElementById(`view-${v}`).style.display = 'none'; });
   document.getElementById('view-run-detail').style.display = 'none';
   container.style.display = '';
+
+  viewStack.push(currentView);
+  currentView = 'task-edit';
+  document.getElementById('topbar-title').textContent = isEdit ? '编辑任务' : '新建任务';
+  document.getElementById('topbar-back').style.display = '';
+  document.getElementById('topbar-action').style.display = 'none';
 }
 
 function updateFormatDesc() {
