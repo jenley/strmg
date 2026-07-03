@@ -4,6 +4,9 @@ import { createTasksRouter } from './tasks.routes.js';
 import { createRunsRouter } from './runs.routes.js';
 import { createFilesRouter } from './files.routes.js';
 import { createBackupRouter } from './backup.routes.js';
+import { createBrowseRouter } from './browse.routes.js';
+import { createPreviewRouter } from './preview.routes.js';
+import { DEFAULT_DOWNLOAD_EXTENSIONS, DEFAULT_SUBTITLE_EXTENSIONS } from '../constants.js';
 
 export function mountApiRoutes(app, ctx) {
   const {
@@ -68,5 +71,15 @@ export function mountApiRoutes(app, ctx) {
     buildBackupPayload: backupService.buildBackupPayload,
     restoreBackupPayload: backupService.restoreBackupPayload,
     formatError,
+  }));
+
+  app.use('/api/browse', createBrowseRouter({
+    requireAuth: auth.requireAuth,
+  }));
+
+  app.use('/api/preview', createPreviewRouter({
+    requireAuth: auth.requireAuth,
+    defaultDownloadExtensions: DEFAULT_DOWNLOAD_EXTENSIONS,
+    defaultSubtitleExtensions: DEFAULT_SUBTITLE_EXTENSIONS,
   }));
 }

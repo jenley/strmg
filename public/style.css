@@ -934,3 +934,182 @@ body {
 .text-sm { font-size: 12px; }
 .text-xs { font-size: 11px; }
 .mono { font-family: var(--font-mono); }
+
+/* ===== 路径浏览器 ===== */
+.path-browser {
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  margin-top: 6px;
+  max-height: 200px;
+  overflow-y: auto;
+}
+
+.path-browser-breadcrumb {
+  display: flex;
+  align-items: center;
+  padding: 8px 12px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  gap: 4px;
+  font-size: 12px;
+  color: var(--text-2);
+}
+
+.path-browser-breadcrumb button {
+  background: none;
+  border: none;
+  color: var(--text-2);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 0;
+  font-family: var(--font);
+}
+
+.path-browser-breadcrumb button:active {
+  color: var(--text);
+}
+
+.path-browser-item {
+  display: flex;
+  align-items: center;
+  height: 40px;
+  padding: 0 12px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  cursor: pointer;
+  gap: 8px;
+  font-size: 13px;
+  width: 100%;
+  border: none;
+  text-align: left;
+  font-family: var(--font);
+  color: var(--text);
+}
+
+.path-browser-item:last-child {
+  border-bottom: none;
+}
+
+.path-browser-item:active {
+  background: var(--bg);
+}
+
+.path-browser-item-icon {
+  font-size: 14px;
+  color: var(--text-3);
+  width: 18px;
+  text-align: center;
+}
+
+.path-browser-empty {
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+.path-browser-loading {
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-3);
+}
+
+/* ===== 预览面板 ===== */
+.preview-panel {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  margin-top: 8px;
+}
+
+.preview-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  background: var(--bg);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text-2);
+  text-transform: uppercase;
+  letter-spacing: 0.3px;
+}
+
+.preview-stats {
+  display: flex;
+  gap: 16px;
+  padding: 12px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 13px;
+}
+
+.preview-stats strong {
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+
+.preview-file-list {
+  max-height: 240px;
+  overflow-y: auto;
+}
+
+.preview-file {
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.preview-file:last-child {
+  border-bottom: none;
+}
+
+.preview-file-name {
+  font-size: 13px;
+  font-weight: 500;
+  margin-bottom: 2px;
+}
+
+.preview-file-strm {
+  font-size: 11px;
+  font-family: var(--font-mono);
+  color: var(--text-3);
+  letter-spacing: -0.2px;
+}
+
+.preview-more {
+  padding: 10px 14px;
+  font-size: 12px;
+  color: var(--text-3);
+  text-align: center;
+}
+
+.preview-empty {
+  padding: 24px 14px;
+  text-align: center;
+  font-size: 13px;
+  color: var(--text-3);
+}
+
+/* ===== 选项说明 ===== */
+.option-desc {
+  font-size: 11px;
+  color: var(--text-3);
+  margin-top: 4px;
+  line-height: 1.4;
+}
+
+/* ===== 表单输入框带按钮 ===== */
+.input-with-btn {
+  display: flex;
+  gap: 6px;
+}
+
+.input-with-btn input {
+  flex: 1;
+}
+
+.input-with-btn .btn {
+  flex-shrink: 0;
+}

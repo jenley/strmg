@@ -239,33 +239,96 @@ async function deleteTask(id) {
 }
 
 // ===== Task Edit =====
+const CRON_PRESETS = [
+  { label: '仅手动执行', value: '' },
+  { label: '每小时', value: '0 * * * *' },
+  { label: '每天凌晨 2 点', value: '0 0 2 * * *' },
+  { label: '每周一凌晨 2 点', value: '0 0 2 * * 1' },
+  { label: '每月 1 号凌晨 2 点', value: '0 0 2 1 *' },
+  { label: '自定义 Cron...', value: '__custom__' },
+];
+
+const EXT_PRESETS = [
+  { label: '常见视频 (mp4, mkv, avi)', value: 'mp4,mkv,avi' },
+  { label: '全部视频 (mp4, mkv, avi, ts, rmvb, wmv, flv, mov)', value: 'mp4,mkv,avi,ts,rmvb,wmv,flv,mov' },
+  { label: '视频 + 音频', value: 'mp4,mkv,flac,mp3,wav' },
+  { label: '自定义...', value: '__custom__' },
+];
+
+const FORMAT_OPTIONS = [
+  { value: 'relative', label: '相对路径', desc: 'movie.mkv — 适合 STRM 和媒体在同一目录' },
+  { value: 'absolute', label: '绝对路径', desc: '/media/m.mkv — 适合固定路径的本地播放' },
+  { value: 'fileuri', label: 'file:// URI', desc: 'file:///m.mkv — 标准 URI 格式' },
+  { value: 'custom', label: '自定义前缀', desc: '自动拼接 URL 前缀 + 相对路径' },
+];
+
 function openTaskEdit(editId) {
   const task = editId ? tasksCache.find(t => t.id === editId) : null;
   const isEdit = !!task;
+
+  // 智能默认: cron 和 ext 从预设中匹配
+  const cronPreset = CRON_PRESETS.find(p => p.value === task?.cron)?.value || (task?.cron ? '__custom__' : '');
+  const extPreset = EXT_PRESETS.find(p => p.value === task?.downloadExtensions)?.value || (task?.downloadExtensions ? '__custom__' : '');
 
   const container = document.getElementById('view-task-edit');
   container.innerHTML = `
     <div class="form-page">
       <div class="input-group">
         <label>任务名称</label>
-        <input id="te-name" value="${esc(task?.name || '')}" required>
+        <input id="te-name" value="${esc(task?.name || '')}" placeholder="留空将自动生成">
       </div>
+
       <div class="input-group">
         <label>源目录</label>
-        <input id="te-source" value="${esc(task?.sourcePath || '/')}" required>
+        <div class="input-with-btn">
+          <input id="te-source" value="${esc(task?.sourcePath || '/')}" placeholder="/path/to/media">
+          <button class="btn btn-ghost btn-sm" onclick="togglePathBrowser('source')" aria-label="浏览目录">浏览</button>
+        </div>
+        <div id="path-browser-source" style="display:none"></div>
       </div>
+
       <div class="input-group">
         <label>目标目录</label>
-        <input id="te-target" value="${esc(task?.targetPath || '')}" required>
+        <div class="input-with-btn">
+          <input id="te-target" value="${esc(task?.targetPath || '')}" placeholder="/path/to/strm/output">
+          <button class="btn btn-ghost btn-sm" onclick="togglePathBrowser('target')" aria-label="浏览目录">浏览</button>
+        </div>
+        <div id="path-browser-target" style="display:none"></div>
       </div>
+
       <div class="input-group">
-        <label>STRM 格式</label>
-        <select id="te-format">
-          <option value="relative" ${task?.strmFormat==='relative'?'selected':''}>相对路径</option>
-          <option value="absolute" ${task?.strmFormat==='absolute'?'selected':''}>绝对路径</option>
-          <option value="fileuri" ${task?.strmFormat==='fileuri'?'selected':''}>file:// URI</option>
-          <option value="custom" ${task?.strmFormat==='custom'?'selected':''}>自定义前缀</option>
+        <label>STRM 内容格式</label>
+        <select id="te-format" onchange="updateFormatDesc()">
+          ${FORMAT_OPTIONS.map(o => `<option value="${o.value}" ${task?.strmFormat===o.value?'selected':''}>${o.label}</option>`).join('')}
         </select>
+        <div id="te-format-desc" class="option-desc">${FORMAT_OPTIONS.find(o => o.value === (task?.strmFormat || 'relative'))?.desc || ''}</div>
+      </div>
+
+      <div class="input-group">
+        <label>定时频率</label>
+        <select id="te-cron-preset" onchange="onCronPresetChange()">
+          ${CRON_PRESETS.map(p => `<option value="${p.value}" ${cronPreset===p.value?'selected':''}>${p.label}</option>`).join('')}
+        </select>
+        <div id="te-cron-custom-wrap" style="display:${cronPreset==='__custom__'?'block':'none'}" class="mt-8">
+          <input id="te-cron" value="${esc(task?.cron || '')}" placeholder="0 0 2 * * *">
+        </div>
+      </div>
+
+      <div class="input-group">
+        <label>媒体文件类型</label>
+        <select id="te-ext-preset" onchange="onExtPresetChange()">
+          ${EXT_PRESETS.map(p => `<option value="${p.value}" ${extPreset===p.value?'selected':''}>${p.label}</option>`).join('')}
+        </select>
+        <div id="te-ext-custom-wrap" style="display:${extPreset==='__custom__'?'block':'none'}" class="mt-8">
+          <input id="te-ext" value="${esc(task?.downloadExtensions || '')}" placeholder="mp4,mkv,avi">
+        </div>
+      </div>
+
+      <div class="input-group">
+        <div class="input-with-btn">
+          <button class="btn btn-ghost btn-block" onclick="runPreview()" id="btn-preview">扫描预览</button>
+        </div>
+        <div id="preview-result"></div>
       </div>
 
       <button class="collapse-header" onclick="toggleCollapse(this)" aria-expanded="false">高级选项</button>
@@ -273,14 +336,6 @@ function openTaskEdit(editId) {
         <div class="input-group mt-8">
           <label>自定义 URL 前缀</label>
           <input id="te-prefix" value="${esc(task?.customUrlPrefix || '')}" placeholder="https://nas.local/media">
-        </div>
-        <div class="input-group">
-          <label>Cron 表达式</label>
-          <input id="te-cron" value="${esc(task?.cron || '')}" placeholder="0 0 2 * * *">
-        </div>
-        <div class="input-group">
-          <label>媒体文件后缀</label>
-          <input id="te-ext" value="${esc(task?.downloadExtensions || 'mp4,mkv')}">
         </div>
         <div class="input-group">
           <label>最大并发数</label>
@@ -317,6 +372,150 @@ function openTaskEdit(editId) {
   container.style.display = '';
 }
 
+function updateFormatDesc() {
+  const val = document.getElementById('te-format').value;
+  const desc = FORMAT_OPTIONS.find(o => o.value === val)?.desc || '';
+  document.getElementById('te-format-desc').textContent = desc;
+}
+
+function onCronPresetChange() {
+  const val = document.getElementById('te-cron-preset').value;
+  document.getElementById('te-cron-custom-wrap').style.display = val === '__custom__' ? 'block' : 'none';
+}
+
+function onExtPresetChange() {
+  const val = document.getElementById('te-ext-preset').value;
+  document.getElementById('te-ext-custom-wrap').style.display = val === '__custom__' ? 'block' : 'none';
+}
+
+// ===== 路径浏览器 =====
+let pathBrowserState = { source: null, target: null };
+
+async function togglePathBrowser(field) {
+  const wrap = document.getElementById(`path-browser-${field}`);
+  if (wrap.style.display !== 'none') {
+    wrap.style.display = 'none';
+    pathBrowserState[field] = null;
+    return;
+  }
+  wrap.style.display = '';
+  const currentPath = document.getElementById(field === 'source' ? 'te-source' : 'te-target').value || '/';
+  await loadPathBrowser(field, currentPath);
+}
+
+async function loadPathBrowser(field, browsePath) {
+  const wrap = document.getElementById(`path-browser-${field}`);
+  wrap.innerHTML = '<div class="path-browser-loading">加载中...</div>';
+
+  try {
+    const data = await api(`/api/browse?path=${encodeURIComponent(browsePath)}`);
+    pathBrowserState[field] = data;
+
+    let html = '<div class="path-browser">';
+    html += `<div class="path-browser-breadcrumb">`;
+    if (data.parent) {
+      html += `<button onclick="loadPathBrowser('${field}', '${esc(data.parent)}')">← 返回上级</button>`;
+    }
+    html += `<span>${esc(data.path)}</span>`;
+    html += '</div>';
+
+    if (data.directories.length) {
+      for (const dir of data.directories) {
+        html += `<button class="path-browser-item" onclick="selectPath('${field}', '${esc(dir.path)}')">
+          <span class="path-browser-item-icon">📁</span>
+          <span>${esc(dir.name)}</span>
+        </button>`;
+        // 可以展开子目录
+      }
+    } else {
+      html += '<div class="path-browser-empty">无子目录</div>';
+    }
+    html += '</div>';
+    wrap.innerHTML = html;
+  } catch (err) {
+    wrap.innerHTML = `<div class="path-browser-empty">加载失败: ${esc(err.message)}</div>`;
+  }
+}
+
+function selectPath(field, selectedPath) {
+  const inputId = field === 'source' ? 'te-source' : 'te-target';
+  document.getElementById(inputId).value = selectedPath;
+
+  // 智能默认: 选好源目录后建议目标目录
+  if (field === 'source' && !document.getElementById('te-target').value) {
+    const dirName = selectedPath.split('/').filter(Boolean).pop() || 'strm';
+    document.getElementById('te-target').value = `/strm/${dirName}`;
+  }
+
+  // 智能默认: 任务名称
+  if (!document.getElementById('te-name').value) {
+    const dirName = selectedPath.split('/').filter(Boolean).pop() || '';
+    if (dirName) document.getElementById('te-name').value = `${dirName} 同步`;
+  }
+
+  // 进入子目录继续浏览
+  loadPathBrowser(field, selectedPath);
+}
+
+// ===== 扫描预览 =====
+async function runPreview() {
+  const sourcePath = document.getElementById('te-source').value;
+  if (!sourcePath) { toast('请先填写源目录'); return; }
+
+  const formatVal = document.getElementById('te-format').value;
+  const extPreset = document.getElementById('te-ext-preset').value;
+  const extensions = extPreset === '__custom__'
+    ? (document.getElementById('te-ext')?.value || 'mp4,mkv')
+    : extPreset;
+
+  const btn = document.getElementById('btn-preview');
+  btn.textContent = '扫描中...';
+  btn.disabled = true;
+
+  try {
+    const data = await api('/api/preview', {
+      method: 'POST',
+      body: {
+        sourcePath,
+        extensions,
+        strmFormat: formatVal,
+        customUrlPrefix: document.getElementById('te-prefix')?.value || '',
+      },
+    });
+
+    let html = '<div class="preview-panel">';
+    html += `<div class="preview-header"><span>扫描结果</span></div>`;
+    html += `<div class="preview-stats">
+      <span>媒体文件: <strong>${data.fileCount}</strong></span>
+      <span>字幕文件: <strong>${data.subtitleCount}</strong></span>
+    </div>`;
+
+    if (data.files.length) {
+      html += '<div class="preview-file-list">';
+      for (const f of data.files) {
+        html += `<div class="preview-file">
+          <div class="preview-file-name">${esc(f.name)}</div>
+          <div class="preview-file-strm">→ ${esc(f.strmContent)}</div>
+        </div>`;
+      }
+      html += '</div>';
+      if (data.truncated) {
+        html += `<div class="preview-more">还有更多文件未显示...</div>`;
+      }
+    } else {
+      html += '<div class="preview-empty">未找到匹配的媒体文件</div>';
+    }
+
+    html += '</div>';
+    document.getElementById('preview-result').innerHTML = html;
+  } catch (err) {
+    toast(err.message);
+  } finally {
+    btn.textContent = '扫描预览';
+    btn.disabled = false;
+  }
+}
+
 function toggleCollapse(header) {
   header.classList.toggle('open');
   header.nextElementSibling.classList.toggle('open');
@@ -324,14 +523,20 @@ function toggleCollapse(header) {
 }
 
 async function saveTask(editId) {
+  const cronPreset = document.getElementById('te-cron-preset').value;
+  const cronValue = cronPreset === '__custom__' ? (document.getElementById('te-cron')?.value || '') : cronPreset;
+
+  const extPreset = document.getElementById('te-ext-preset').value;
+  const extValue = extPreset === '__custom__' ? (document.getElementById('te-ext')?.value || 'mp4,mkv') : extPreset;
+
   const body = {
     name: document.getElementById('te-name').value,
     sourcePath: document.getElementById('te-source').value,
     targetPath: document.getElementById('te-target').value,
     strmFormat: document.getElementById('te-format').value,
     customUrlPrefix: document.getElementById('te-prefix').value,
-    cron: document.getElementById('te-cron').value,
-    downloadExtensions: document.getElementById('te-ext').value,
+    cron: cronValue,
+    downloadExtensions: extValue,
     maxConcurrency: Number(document.getElementById('te-conc').value),
     downloadSubtitles: document.getElementById('te-subs').checked,
     overwriteExisting: document.getElementById('te-over').checked,
