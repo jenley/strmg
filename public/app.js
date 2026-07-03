@@ -160,7 +160,9 @@ function switchView(view) {
 
   const tabView = MAIN_VIEWS.includes(view) ? view : (viewStack[0] || 'tasks');
   document.querySelectorAll('.tab').forEach(t => {
-    t.classList.toggle('active', t.dataset.view === tabView);
+    const isActive = t.dataset.view === tabView;
+    t.classList.toggle('active', isActive);
+    t.setAttribute('aria-selected', isActive);
   });
 
   loadView(view);
@@ -202,7 +204,7 @@ async function loadTasksView() {
   }
 
   container.innerHTML = tasksCache.map(t => `
-    <div class="card ${t.enabled ? '' : 'task-disabled'}" onclick="openTaskEdit('${t.id}')">
+    <button class="card ${t.enabled ? '' : 'task-disabled'}" onclick="openTaskEdit('${t.id}')">
       <div class="task-card-name">${esc(t.name)}</div>
       <div class="task-card-path">${esc(t.sourcePath)} → ${esc(t.targetPath)}</div>
       <div class="task-card-meta">
@@ -213,9 +215,9 @@ async function loadTasksView() {
       <div class="task-card-actions" onclick="event.stopPropagation()">
         <button class="btn btn-ghost btn-sm" onclick="triggerTask('${t.id}')">执行</button>
         <button class="btn btn-ghost btn-sm" onclick="openTaskEdit('${t.id}')">编辑</button>
-        <button class="btn btn-ghost btn-sm" style="color:var(--danger)" onclick="deleteTask('${t.id}')">删除</button>
+        <button class="btn btn-ghost btn-sm btn-text-danger" onclick="deleteTask('${t.id}')">删除</button>
       </div>
-    </div>
+    </button>
   `).join('');
 }
 
@@ -266,7 +268,7 @@ function openTaskEdit(editId) {
         </select>
       </div>
 
-      <div class="collapse-header" onclick="toggleCollapse(this)">高级选项</div>
+      <button class="collapse-header" onclick="toggleCollapse(this)" aria-expanded="false">高级选项</button>
       <div class="collapse-body">
         <div class="input-group mt-8">
           <label>自定义 URL 前缀</label>
@@ -318,6 +320,7 @@ function openTaskEdit(editId) {
 function toggleCollapse(header) {
   header.classList.toggle('open');
   header.nextElementSibling.classList.toggle('open');
+  header.setAttribute('aria-expanded', header.classList.contains('open'));
 }
 
 async function saveTask(editId) {
@@ -362,7 +365,7 @@ async function loadRunsView() {
   }
 
   container.innerHTML = runsCache.map(r => `
-    <div class="card run-card run-${r.status}" onclick="openRunDetail('${r.id}')">
+    <button class="card run-card run-${r.status}" onclick="openRunDetail('${r.id}')">
       <div class="run-card-header">
         <span class="run-card-status">${statusIcon(r.status)}</span>
         <span class="run-card-name">${esc(r.taskName)}</span>
@@ -374,7 +377,7 @@ async function loadRunsView() {
         <span>跳过 ${r.skippedCount}</span>
         <span>失败 ${r.failureCount}</span>
       </div>
-    </div>
+    </button>
   `).join('');
 }
 
@@ -417,7 +420,7 @@ async function openRunDetail(id) {
     </div>
 
     <div class="mt-12">
-      <button class="btn btn-ghost btn-block" style="color:var(--danger)" onclick="deleteRun('${run.id}')">删除此记录</button>
+      <button class="btn btn-ghost btn-block btn-text-danger" onclick="deleteRun('${run.id}')">删除此记录</button>
     </div>
   `;
 
@@ -465,18 +468,18 @@ async function loadFilesView() {
   }
 
   if (fileEntries.length) {
-    html += '<div class="file-list">';
+    html += '<div class="file-list" role="list">';
     for (const e of fileEntries) {
       const icon = e.type === 'directory' ? '📁' : (e.name.endsWith('.strm') ? '◻' : '◻');
       const clickAction = e.type === 'directory'
         ? `onclick="fileCurrentDir='${e.relativePath}';loadFilesView()"`
         : (e.name.endsWith('.strm') ? `onclick="viewStrm('${e.relativePath}')"` : '');
       html += `
-        <div class="file-row" ${clickAction}>
-          <span class="file-icon">${icon}</span>
+        <button class="file-row" ${clickAction} role="listitem">
+          <span class="file-icon" aria-hidden="true">${icon}</span>
           <span class="file-name">${esc(e.name)}</span>
           <span class="file-size">${e.type === 'file' ? formatSize(e.size) : ''}</span>
-        </div>`;
+        </button>`;
     }
     html += '</div>';
   } else {
@@ -546,7 +549,7 @@ async function loadSettingsView() {
       <button class="btn btn-primary btn-block" onclick="saveSettings()">保存设置</button>
     </div>
     <div class="mt-8">
-      <button class="btn btn-ghost btn-block" style="color:var(--danger)" onclick="doLogout()">退出登录</button>
+      <button class="btn btn-ghost btn-block btn-text-danger" onclick="doLogout()">退出登录</button>
     </div>
   `;
 }

@@ -1,19 +1,19 @@
 :root {
-  --bg: #fafafa;
-  --surface: #ffffff;
-  --border: #f0f0f0;
-  --border-strong: #e5e5e5;
-  --text: #171717;
-  --text-2: #737373;
-  --text-3: #a3a3a3;
+  --bg: #faf9f7;
+  --surface: #fffffe;
+  --border: #f0eeeb;
+  --border-strong: #e5e2dd;
+  --text: #1a1816;
+  --text-2: #75706a;
+  --text-3: #7a756f;
   --accent: #3b82f6;
   --accent-soft: #eff6ff;
-  --danger: #ef4444;
-  --danger-soft: #fef2f2;
-  --success: #22c55e;
-  --success-soft: #f0fdf4;
-  --warn: #f59e0b;
-  --warn-soft: #fffbeb;
+  --danger: #dc4444;
+  --danger-soft: #fdf2f2;
+  --success: #20a050;
+  --success-soft: #f0faf4;
+  --warn: #d09010;
+  --warn-soft: #fdf8eb;
   --radius: 12px;
   --radius-sm: 8px;
   --radius-xs: 6px;
@@ -23,7 +23,27 @@
   --font-mono: "SF Mono", "Fira Code", ui-monospace, monospace;
 }
 
-@import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap');
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #141312;
+    --surface: #1c1b19;
+    --border: #2a2826;
+    --border-strong: #3a3835;
+    --text: #e8e6e3;
+    --text-2: #9a9590;
+    --text-3: #6e6a65;
+    --accent: #60a5fa;
+    --accent-soft: #1e293b;
+    --danger: #f06060;
+    --danger-soft: #2d1515;
+    --success: #40c070;
+    --success-soft: #152d1a;
+    --warn: #e0a820;
+    --warn-soft: #2d2510;
+  }
+}
+
+/* Font loaded via <link> in HTML for non-blocking performance */
 
 * { margin: 0; padding: 0; box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
 
@@ -168,6 +188,10 @@ body {
   font-size: 12px;
 }
 
+.btn-text-danger {
+  color: var(--danger);
+}
+
 .btn-block {
   width: 100%;
 }
@@ -301,6 +325,12 @@ body {
   margin-bottom: 8px;
   cursor: pointer;
   transition: border-color 0.15s;
+  width: 100%;
+  text-align: left;
+  font-family: var(--font);
+  font-size: inherit;
+  color: inherit;
+  line-height: inherit;
 }
 
 .card:active {
@@ -442,7 +472,7 @@ body {
 /* 统计网格 */
 .stats-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(auto-fit, minmax(70px, 1fr));
   gap: 1px;
   background: var(--border);
   border-radius: var(--radius);
@@ -502,10 +532,16 @@ body {
   height: 48px;
   padding: 0 14px;
   background: var(--surface);
+  border: none;
   border-bottom: 1px solid var(--border);
   cursor: pointer;
   gap: 10px;
   transition: background 0.1s;
+  width: 100%;
+  text-align: left;
+  font-family: var(--font);
+  font-size: inherit;
+  color: inherit;
 }
 
 .file-row:last-child {
@@ -817,6 +853,10 @@ body {
   font-weight: 500;
   text-transform: uppercase;
   letter-spacing: 0.5px;
+  background: none;
+  border: none;
+  width: 100%;
+  font-family: var(--font);
 }
 
 .collapse-header::after {
@@ -872,6 +912,18 @@ body {
 }
 
 /* ===== 工具 ===== */
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
 .mt-8 { margin-top: 8px; }
 .mt-12 { margin-top: 12px; }
 .mb-8 { margin-bottom: 8px; }
