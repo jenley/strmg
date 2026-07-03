@@ -7,7 +7,7 @@ export const DEFAULT_SUBTITLE_EXTENSIONS = 'srt,ass,ssa,idx';
 export const DEFAULT_LOG_CLEANUP_ENABLED = true;
 export const DEFAULT_LOG_RETENTION_DAYS = 30;
 export const DEFAULT_TIMEZONE = 'Asia/Shanghai';
-export const MAX_RUN_HISTORY = 500;
+export const DEFAULT_MAX_RUN_HISTORY = 500;
 
 export const ENV_PORT = Number.parseInt(process.env.PORT, 10) || 4200;
 export const ENV_DATABASE_PATH = process.env.DATABASE_PATH || '';

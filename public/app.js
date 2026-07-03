@@ -750,6 +750,10 @@ async function loadSettingsView() {
           <span class="settings-label">日志保留天数</span>
           <span class="settings-value">${config.logRetentionDays} 天</span>
         </div>
+        <div class="settings-row">
+          <span class="settings-label">最大记录数</span>
+          <span class="settings-value">${config.maxRunHistory} 条</span>
+        </div>
       </div>
     </div>
 
@@ -793,9 +797,11 @@ async function loadSettingsView() {
 async function saveSettings() {
   const cleanup = document.getElementById('set-cleanup').checked;
   try {
+    const config = await api('/api/config');
     await api('/api/config', { method: 'PUT', body: {
-      port: 4200, logCleanupEnabled: cleanup,
-      logRetentionDays: 30, timezone: 'Asia/Shanghai',
+      port: config.port, logCleanupEnabled: cleanup,
+      logRetentionDays: config.logRetentionDays, maxRunHistory: config.maxRunHistory,
+      timezone: config.timezone,
     }});
     toast('已保存');
   } catch (err) { toast(err.message); }

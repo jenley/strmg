@@ -21,7 +21,7 @@ import {
   DEFAULT_ADMIN_PASSWORD, DEFAULT_ADMIN_USERNAME,
   DEFAULT_DOWNLOAD_EXTENSIONS, DEFAULT_SUBTITLE_EXTENSIONS,
   DEFAULT_LOG_CLEANUP_ENABLED, DEFAULT_LOG_RETENTION_DAYS, DEFAULT_TIMEZONE,
-  MAX_RUN_HISTORY, RESET_ADMIN_PASSWORD, ENV_PORT, resolveProjectPaths,
+  DEFAULT_MAX_RUN_HISTORY, RESET_ADMIN_PASSWORD, ENV_PORT, resolveProjectPaths,
 } from './constants.js';
 
 export function createServer(projectRoot) {
@@ -40,6 +40,7 @@ export function createServer(projectRoot) {
     getSetting, setSetting, envPort: ENV_PORT,
     defaultLogCleanupEnabled: DEFAULT_LOG_CLEANUP_ENABLED,
     defaultLogRetentionDays: DEFAULT_LOG_RETENTION_DAYS,
+    defaultMaxRunHistory: DEFAULT_MAX_RUN_HISTORY,
     defaultTimezone: DEFAULT_TIMEZONE,
     getRuntimePort: () => runtimePort,
     onApply: () => { taskRunner?.rescheduleTasks(); fileWatcher?.rescheduleWatchers(); },
@@ -47,7 +48,8 @@ export function createServer(projectRoot) {
   appConfig.ensureAppSettings();
 
   const runStore = createRunStore({
-    db, maxRunHistory: MAX_RUN_HISTORY,
+    db,
+    getMaxRunHistory: appConfig.getMaxRunHistory,
     getLogCleanupEnabled: appConfig.getLogCleanupEnabled,
     getLogRetentionDays: appConfig.getLogRetentionDays,
   });

@@ -1,7 +1,7 @@
 import { now } from '../utils/time.js';
 import { safeParseJsonArray, sanitizeText } from '../utils/validators.js';
 
-export function createRunStore({ db, maxRunHistory, getLogCleanupEnabled, getLogRetentionDays }) {
+export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, getLogRetentionDays }) {
   const insertRunLog = db.prepare('INSERT INTO run_logs (run_id, line_index, message, created_at) VALUES (?, ?, ?, ?)');
   let runCountSincePrune = 0;
 
@@ -87,7 +87,7 @@ export function createRunStore({ db, maxRunHistory, getLogCleanupEnabled, getLog
   }
 
   function pruneRuns() {
-    db.prepare(`DELETE FROM runs WHERE id NOT IN (SELECT id FROM runs ORDER BY started_at DESC LIMIT ?)`).run(maxRunHistory);
+    db.prepare(`DELETE FROM runs WHERE id NOT IN (SELECT id FROM runs ORDER BY started_at DESC LIMIT ?)`).run(getMaxRunHistory());
   }
 
   function cleanupExpiredRuns() {
