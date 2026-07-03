@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 export function createTasksRouter(deps) {
-  const { requireAuth, loadTasks, getTaskById, normalizeTaskPayload, createTaskRecord, updateTaskRecord, removeTaskRecord, scheduleTask, stopScheduledTask, startTaskRun, loadRunsByTask } = deps;
+  const { requireAuth, loadTasks, getTaskById, normalizeTaskPayload, createTaskRecord, updateTaskRecord, removeTaskRecord, scheduleTask, stopScheduledTask, startTaskRun, loadRunsByTask, startWatching, stopWatching } = deps;
   const router = Router();
 
   router.get('/', requireAuth(), (_req, res) => {
@@ -15,6 +15,7 @@ export function createTasksRouter(deps) {
       const id = createTaskRecord(task);
       const created = getTaskById(id);
       scheduleTask(created);
+      if (created.watchEnabled && created.enabled) startWatching(created);
       res.status(201).json(created);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -26,9 +27,11 @@ export function createTasksRouter(deps) {
       const { errors, task } = normalizeTaskPayload(req.body, existing);
       if (errors.length) return res.status(400).json({ errors });
       stopScheduledTask(existing.id);
+      stopWatching(existing.id);
       updateTaskRecord(req.params.id, task);
       const updated = getTaskById(req.params.id);
       scheduleTask(updated);
+      if (updated.watchEnabled && updated.enabled) startWatching(updated);
       res.json(updated);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -38,6 +41,7 @@ export function createTasksRouter(deps) {
       const existing = getTaskById(req.params.id);
       if (!existing) return res.status(404).json({ error: '任务不存在。' });
       stopScheduledTask(existing.id);
+      stopWatching(existing.id);
       removeTaskRecord(req.params.id);
       res.status(204).end();
     } catch (e) { res.status(500).json({ error: e.message }); }

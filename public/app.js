@@ -1,6 +1,57 @@
 let token = localStorage.getItem('strmg.token');
 let currentView = 'tasks';
 let viewStack = [];
+let wsConnection = null;
+let fileChangeLog = [];  // 最近的文件变更记录
+
+// ===== WebSocket 文件变更监听 =====
+function connectFileChangeWS() {
+  if (wsConnection) return;
+  const wsToken = token;
+  if (!wsToken) return;
+
+  const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  const ws = new WebSocket(`${protocol}//${location.host}/ws/runs?token=${wsToken}`);
+
+  ws.onopen = () => {
+    ws.send(JSON.stringify({ type: 'subscribeFileChanges' }));
+  };
+
+  ws.onmessage = (event) => {
+    try {
+      const data = JSON.parse(event.data);
+      if (data.type === 'fileChange') {
+        handleFileChange(data.taskId, data.change);
+      }
+    } catch {}
+  };
+
+  ws.onclose = () => {
+    wsConnection = null;
+    // 3 秒后重连
+    setTimeout(connectFileChangeWS, 3000);
+  };
+
+  ws.onerror = () => {
+    wsConnection = null;
+  };
+
+  wsConnection = ws;
+}
+
+function handleFileChange(taskId, change) {
+  const time = new Date().toLocaleTimeString('zh-CN');
+  fileChangeLog.unshift({ taskId, ...change, time });
+  if (fileChangeLog.length > 50) fileChangeLog.pop();
+
+  // 显示 toast
+  toast(change.message);
+
+  // 如果在任务列表页，刷新列表
+  if (currentView === 'tasks') {
+    loadTasksView();
+  }
+}
 
 // ===== API =====
 async function api(path, options = {}) {
@@ -98,6 +149,7 @@ function showMain() {
   document.getElementById('login-page').style.display = 'none';
   document.getElementById('main-page').style.display = 'flex';
   navigateTo('tasks');
+  connectFileChangeWS();
 }
 
 document.getElementById('login-form').addEventListener('submit', async (e) => {
@@ -194,8 +246,20 @@ async function loadTasksView() {
   tasksCache = await api('/api/tasks');
   const container = document.getElementById('view-tasks');
 
+  // 文件变更日志
+  let changeLogHtml = '';
+  if (fileChangeLog.length > 0) {
+    const recent = fileChangeLog.slice(0, 5);
+    changeLogHtml = `
+      <div class="card" style="margin-bottom:12px;padding:10px 14px;cursor:default">
+        <div style="font-size:12px;font-weight:500;color:var(--text-2);margin-bottom:6px">最近文件变更</div>
+        ${recent.map(c => `<div style="font-size:12px;color:var(--text-3);line-height:1.6">${c.time} ${esc(c.message)}</div>`).join('')}
+      </div>`;
+  }
+
   if (!tasksCache.length) {
     container.innerHTML = `
+      ${changeLogHtml}
       <div class="empty-state">
         <div class="empty-state-icon">○</div>
         <div class="empty-state-text">暂无任务<br>点击右上角 + 创建</div>
@@ -203,12 +267,13 @@ async function loadTasksView() {
     return;
   }
 
-  container.innerHTML = tasksCache.map(t => `
+  container.innerHTML = changeLogHtml + tasksCache.map(t => `
     <button class="card ${t.enabled ? '' : 'task-disabled'}" onclick="openTaskEdit('${t.id}')">
       <div class="task-card-name">${esc(t.name)}</div>
       <div class="task-card-path">${esc(t.sourcePath)} → ${esc(t.targetPath)}</div>
       <div class="task-card-meta">
         <span class="badge ${t.enabled ? 'badge-on' : 'badge-off'}">${t.enabled ? '启用' : '禁用'}</span>
+        ${t.watchEnabled ? '<span class="badge" style="background:var(--accent-soft);color:var(--accent)">监控中</span>' : ''}
         <span>${t.cron || '仅手动'}</span>
         <span>${t.strmFormat}</span>
       </div>
@@ -349,6 +414,10 @@ function openTaskEdit(editId) {
           <div class="check-row">
             <input type="checkbox" id="te-orphan" ${task?.deleteOrphaned?'checked':''}>
             <label for="te-orphan">清理孤立文件（源文件已删除时同步删除 .strm 和字幕）</label>
+          </div>
+          <div class="check-row">
+            <input type="checkbox" id="te-watch" ${task?.watchEnabled?'checked':''}>
+            <label for="te-watch">实时监控（文件新增/删除时立即同步）</label>
           </div>
           <div class="check-row">
             <input type="checkbox" id="te-over" ${task?.overwriteExisting?'checked':''}>
@@ -546,6 +615,7 @@ async function saveTask(editId) {
     maxConcurrency: Number(document.getElementById('te-conc').value),
     downloadSubtitles: document.getElementById('te-subs').checked,
     deleteOrphaned: document.getElementById('te-orphan').checked,
+    watchEnabled: document.getElementById('te-watch').checked,
     overwriteExisting: document.getElementById('te-over').checked,
     enabled: document.getElementById('te-enabled').checked,
   };
@@ -781,6 +851,7 @@ async function doLogout() {
   if (!await confirm('确认退出登录？', '退出', 'btn-primary')) return;
   try { await api('/api/auth/logout', { method: 'POST' }); } catch {}
   token = null; localStorage.removeItem('strmg.token');
+  if (wsConnection) { wsConnection.close(); wsConnection = null; }
   showLoginForm();
 }
 

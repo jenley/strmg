@@ -8,6 +8,7 @@ import { createDatabase, createTables, createSettingsStore } from './db.js';
 import { mountApiRoutes } from './routes/index.js';
 import { createBackupService } from './services/backupService.js';
 import { createFileManager } from './services/fileManager.js';
+import { createFileWatcher } from './services/fileWatcher.js';
 import { createMaintenanceService } from './services/maintenance.js';
 import { createTaskRunner } from './services/taskRunner.js';
 import { createRunStore } from './stores/runStore.js';
@@ -41,7 +42,7 @@ export function createServer(projectRoot) {
     defaultLogRetentionDays: DEFAULT_LOG_RETENTION_DAYS,
     defaultTimezone: DEFAULT_TIMEZONE,
     getRuntimePort: () => runtimePort,
-    onApply: () => taskRunner?.rescheduleTasks(),
+    onApply: () => { taskRunner?.rescheduleTasks(); fileWatcher?.rescheduleWatchers(); },
   });
   appConfig.ensureAppSettings();
 
@@ -93,6 +94,16 @@ export function createServer(projectRoot) {
     formatError,
   });
 
+  const fileWatcher = createFileWatcher({
+    getTaskById: (id) => taskStore.getTaskById(id),
+    loadTasks: () => taskStore.loadTasks(),
+    formatError,
+    getConfiguredTimezone: appConfig.getConfiguredTimezone,
+    defaultDownloadExtensions: DEFAULT_DOWNLOAD_EXTENSIONS,
+    defaultSubtitleExtensions: DEFAULT_SUBTITLE_EXTENSIONS,
+    broadcastFileChange: runEvents.broadcastFileChange,
+  });
+
   const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024 } });
 
   const backupService = createBackupService({
@@ -128,7 +139,7 @@ export function createServer(projectRoot) {
   // 挂载路由
   mountApiRoutes(app, {
     activeRuns, auth, appConfig, defaultAdminUsername: DEFAULT_ADMIN_USERNAME,
-    formatError, taskStore, runStore, taskRunner, fileManager, upload, backupService,
+    formatError, taskStore, runStore, taskRunner, fileWatcher, fileManager, upload, backupService,
   });
 
   // 静态文件
@@ -140,6 +151,7 @@ export function createServer(projectRoot) {
   // 启动调度
   maintenance.startMaintenanceJobs();
   taskStore.loadTasks().forEach(taskRunner.scheduleTask);
+  fileWatcher.rescheduleWatchers();
 
   // WebSocket
   server.on('upgrade', runEvents.handleWebSocketUpgrade);

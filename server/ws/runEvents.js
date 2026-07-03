@@ -2,6 +2,7 @@ import crypto from 'node:crypto';
 
 export function createRunEventHub({ getSetting, getRunById, hashValue, sanitizeText }) {
   const runSubscribers = new Map();
+  const fileChangeSubscribers = new Set();  // 所有订阅文件变更的客户端
   const HEARTBEAT_INTERVAL = 30_000;
   let heartbeatTimer = null;
 
@@ -40,14 +41,19 @@ export function createRunEventHub({ getSetting, getRunById, hashValue, sanitizeT
       if (!msg) return;
       try {
         const payload = JSON.parse(msg);
-        if (payload?.type !== 'subscribeRun') return;
-        const runId = sanitizeText(payload.runId);
-        if (!runId) return;
-        unsub(client); client.runId = runId;
-        if (!runSubscribers.has(runId)) runSubscribers.set(runId, new Set());
-        runSubscribers.get(runId).add(client);
-        const run = getRunById(runId);
-        if (run) sendJson(socket, { type: 'runSnapshot', run });
+        if (payload?.type === 'subscribeRun') {
+          const runId = sanitizeText(payload.runId);
+          if (!runId) return;
+          unsub(client); client.runId = runId;
+          if (!runSubscribers.has(runId)) runSubscribers.set(runId, new Set());
+          runSubscribers.get(runId).add(client);
+          const run = getRunById(runId);
+          if (run) sendJson(socket, { type: 'runSnapshot', run });
+        } else if (payload?.type === 'subscribeFileChanges') {
+          unsub(client);
+          client.fileChanges = true;
+          fileChangeSubscribers.add(client);
+        }
       } catch {}
     });
     socket.on('close', () => unsub(client));
@@ -56,10 +62,15 @@ export function createRunEventHub({ getSetting, getRunById, hashValue, sanitizeT
   }
 
   function unsub(client) {
-    if (!client.runId) return;
-    const subs = runSubscribers.get(client.runId);
-    if (subs) { subs.delete(client); if (!subs.size) runSubscribers.delete(client.runId); }
-    client.runId = '';
+    if (client.runId) {
+      const subs = runSubscribers.get(client.runId);
+      if (subs) { subs.delete(client); if (!subs.size) runSubscribers.delete(client.runId); }
+      client.runId = '';
+    }
+    if (client.fileChanges) {
+      fileChangeSubscribers.delete(client);
+      client.fileChanges = false;
+    }
   }
 
   function broadcastRunSnapshot(runId) {
@@ -76,7 +87,15 @@ export function createRunEventHub({ getSetting, getRunById, hashValue, sanitizeT
     for (const client of subs) sendJson(client.socket, { type: 'runPatch', runId, patch });
   }
 
-  return { handleWebSocketUpgrade, broadcastRunSnapshot, broadcastRunPatch };
+  function broadcastFileChange(taskId, change) {
+    for (const client of fileChangeSubscribers) {
+      if (!client.socket.destroyed) {
+        sendJson(client.socket, { type: 'fileChange', taskId, change });
+      }
+    }
+  }
+
+  return { handleWebSocketUpgrade, broadcastRunSnapshot, broadcastRunPatch, broadcastFileChange };
 }
 
 function sendJson(socket, payload) {

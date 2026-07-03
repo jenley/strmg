@@ -69,6 +69,8 @@ export function createTables(db) {
 
   // 迁移: 添加 delete_orphaned 列
   addColumnIfMissing(db, 'tasks', 'delete_orphaned', 'INTEGER NOT NULL DEFAULT 0');
+  // 迁移: 添加 watch_enabled 列
+  addColumnIfMissing(db, 'tasks', 'watch_enabled', 'INTEGER NOT NULL DEFAULT 0');
 }
 
 function addColumnIfMissing(db, table, column, definition) {

@@ -11,7 +11,7 @@ import { DEFAULT_DOWNLOAD_EXTENSIONS, DEFAULT_SUBTITLE_EXTENSIONS } from '../con
 export function mountApiRoutes(app, ctx) {
   const {
     activeRuns, auth, appConfig, defaultAdminUsername,
-    formatError, taskStore, runStore, taskRunner, fileManager, upload,
+    formatError, taskStore, runStore, taskRunner, fileWatcher, fileManager, upload,
     backupService,
   } = ctx;
 
@@ -48,6 +48,8 @@ export function mountApiRoutes(app, ctx) {
     stopScheduledTask: taskRunner.stopScheduledTask,
     startTaskRun: taskRunner.startTaskRun,
     loadRunsByTask: (id) => runStore.loadRunsByTask(id),
+    startWatching: fileWatcher.startWatching,
+    stopWatching: fileWatcher.stopWatching,
   }));
 
   app.use('/api/runs', createRunsRouter({

@@ -14,6 +14,7 @@ export function createBackupService(deps) {
         downloadSubtitles: t.downloadSubtitles, overwriteExisting: t.overwriteExisting,
         enabled: t.enabled, strmFormat: t.strmFormat, customUrlPrefix: t.customUrlPrefix,
         deleteOrphaned: t.deleteOrphaned,
+        watchEnabled: t.watchEnabled,
       })),
     };
   }
