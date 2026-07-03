@@ -274,7 +274,7 @@ async function loadTasksView() {
       <div class="task-card-meta">
         <span class="badge ${t.enabled ? 'badge-on' : 'badge-off'}">${t.enabled ? '启用' : '禁用'}</span>
         ${t.watchEnabled ? '<span class="badge" style="background:var(--accent-soft);color:var(--accent)">监控中</span>' : ''}
-        <span>${t.cron || '仅手动'}</span>
+        <span>${cronToLabel(t.cron)}</span>
         <span>${t.strmFormat}</span>
       </div>
       <div class="task-card-actions" onclick="event.stopPropagation()">
@@ -312,6 +312,13 @@ const CRON_PRESETS = [
   { label: '每月 1 号凌晨 2 点', value: '0 0 2 1 *' },
   { label: '自定义 Cron...', value: '__custom__' },
 ];
+
+function cronToLabel(cron) {
+  if (!cron) return '仅手动';
+  const preset = CRON_PRESETS.find(p => p.value === cron && p.value !== '__custom__');
+  if (preset) return preset.label;
+  return cron;
+}
 
 const EXT_PRESETS = [
   { label: '常见视频 (mp4, mkv, avi)', value: 'mp4,mkv,avi' },
