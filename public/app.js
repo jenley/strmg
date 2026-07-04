@@ -789,6 +789,32 @@ async function clearAllRuns() {
 }
 
 // ===== Settings =====
+const TIMEZONE_OPTIONS = [
+  'Asia/Shanghai', 'Asia/Tokyo', 'Asia/Seoul', 'Asia/Singapore', 'Asia/Hong_Kong',
+  'America/New_York', 'America/Chicago', 'America/Denver', 'America/Los_Angeles',
+  'Europe/London', 'Europe/Paris', 'Europe/Berlin', 'Europe/Moscow',
+  'Australia/Sydney', 'Pacific/Auckland', 'UTC',
+];
+
+const RETENTION_OPTIONS = [
+  { label: '7 天', value: 7 },
+  { label: '14 天', value: 14 },
+  { label: '30 天（推荐）', value: 30 },
+  { label: '60 天', value: 60 },
+  { label: '90 天', value: 90 },
+  { label: '180 天', value: 180 },
+  { label: '365 天', value: 365 },
+];
+
+const MAX_HISTORY_OPTIONS = [
+  { label: '100 条', value: 100 },
+  { label: '500 条（推荐）', value: 500 },
+  { label: '1000 条', value: 1000 },
+  { label: '5000 条', value: 5000 },
+  { label: '10000 条', value: 10000 },
+  { label: '50000 条', value: 50000 },
+];
+
 async function loadSettingsView() {
   document.getElementById('topbar-action').style.display = 'none';
 
@@ -801,23 +827,44 @@ async function loadSettingsView() {
       <div class="settings-list">
         <div class="settings-row">
           <span class="settings-label">端口</span>
-          <input type="number" id="set-port" value="${config.port}" min="1" max="65535" class="settings-value-input">
+          <select id="set-port" class="settings-value-select">
+            <option value="4200" ${config.port===4200?'selected':''}>4200（默认）</option>
+            <option value="8080" ${config.port===8080?'selected':''}>8080</option>
+            <option value="3000" ${config.port===3000?'selected':''}>3000</option>
+            <option value="9090" ${config.port===9090?'selected':''}>9090</option>
+            <option value="${config.port}" ![4200,8080,3000,9090].includes(config.port)?'selected':''}>${config.port}（当前）</option>
+          </select>
         </div>
         <div class="settings-row">
           <span class="settings-label">时区</span>
-          <input type="text" id="set-timezone" value="${esc(config.timezone)}" class="settings-value-input" placeholder="Asia/Shanghai">
+          <select id="set-timezone" class="settings-value-select">
+            ${TIMEZONE_OPTIONS.map(tz => `<option value="${tz}" ${config.timezone===tz?'selected':''}>${tz}</option>`).join('')}
+            ${!TIMEZONE_OPTIONS.includes(config.timezone) ? `<option value="${config.timezone}" selected>${config.timezone}</option>` : ''}
+          </select>
         </div>
+      </div>
+    </div>
+
+    <div class="settings-group">
+      <div class="settings-group-title">日志管理</div>
+      <div class="settings-list">
         <div class="settings-row">
-          <span class="settings-label">日志自动清理</span>
+          <span class="settings-label">自动清理</span>
           <input type="checkbox" class="toggle" id="set-cleanup" ${config.logCleanupEnabled ? 'checked' : ''}>
         </div>
         <div class="settings-row">
-          <span class="settings-label">日志保留天数</span>
-          <input type="number" id="set-retention" value="${config.logRetentionDays}" min="1" max="3650" class="settings-value-input">
+          <span class="settings-label">保留时长</span>
+          <select id="set-retention" class="settings-value-select">
+            ${RETENTION_OPTIONS.map(o => `<option value="${o.value}" ${config.logRetentionDays===o.value?'selected':''}>${o.label}</option>`).join('')}
+            ${!RETENTION_OPTIONS.some(o => o.value === config.logRetentionDays) ? `<option value="${config.logRetentionDays}" selected>${config.logRetentionDays} 天</option>` : ''}
+          </select>
         </div>
         <div class="settings-row">
           <span class="settings-label">最大记录数</span>
-          <input type="number" id="set-maxhistory" value="${config.maxRunHistory}" min="10" max="100000" class="settings-value-input">
+          <select id="set-maxhistory" class="settings-value-select">
+            ${MAX_HISTORY_OPTIONS.map(o => `<option value="${o.value}" ${config.maxRunHistory===o.value?'selected':''}>${o.label}</option>`).join('')}
+            ${!MAX_HISTORY_OPTIONS.some(o => o.value === config.maxRunHistory) ? `<option value="${config.maxRunHistory}" selected>${config.maxRunHistory} 条</option>` : ''}
+          </select>
         </div>
       </div>
     </div>
@@ -861,15 +908,10 @@ async function loadSettingsView() {
 
 async function saveSettings() {
   const port = Number(document.getElementById('set-port').value);
-  const timezone = document.getElementById('set-timezone').value.trim();
+  const timezone = document.getElementById('set-timezone').value;
   const cleanup = document.getElementById('set-cleanup').checked;
   const retention = Number(document.getElementById('set-retention').value);
   const maxHistory = Number(document.getElementById('set-maxhistory').value);
-
-  if (!port || port < 1 || port > 65535) { toast('端口必须是 1-65535'); return; }
-  if (!timezone) { toast('时区不能为空'); return; }
-  if (!retention || retention < 1) { toast('保留天数必须大于 0'); return; }
-  if (!maxHistory || maxHistory < 10) { toast('最大记录数必须大于 10'); return; }
 
   try {
     await api('/api/config', { method: 'PUT', body: {
