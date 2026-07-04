@@ -6,6 +6,9 @@ import { isSafePathPart } from '../utils/paths.js';
 import { now } from '../utils/time.js';
 import { buildExtensionSet, hasExtension } from './extensions.js';
 
+// 并行写入批次大小
+const WRITE_BATCH_SIZE = 50;
+
 export function createTaskRunner(options) {
   const {
     activeRuns, defaultDownloadExtensions, defaultSubtitleExtensions,
@@ -90,21 +93,29 @@ export function createTaskRunner(options) {
     const progress = createRunProgress(run.id, details, summary);
     const extensionSet = buildExtensionSet(task.downloadExtensions);
     const subtitleSet = buildExtensionSet(defaultSubtitleExtensions);
-    const mkdirCache = new Set();  // 缓存已创建的目录, 避免重复 mkdir
+    const mkdirCache = new Set();
 
     try {
       await fs.promises.mkdir(task.targetPath, { recursive: true });
       mkdirCache.add(task.targetPath);
 
       const sourceFileNames = new Set();
+      const filesToProcess = [];  // 收集待处理文件, 批量并行写入
 
       const stat = await fs.promises.stat(task.sourcePath);
       if (stat.isFile()) {
-        await processFile({ task, filePath: task.sourcePath, relativeDir: '', progress, extensionSet, subtitleSet, sourceFileNames, mkdirCache });
+        filesToProcess.push({ filePath: task.sourcePath, relativeDir: '' });
       } else {
-        await scanDirectory({ task, dirPath: task.sourcePath, relativeDir: '', progress, extensionSet, subtitleSet, sourceFileNames, mkdirCache });
+        await collectFiles({ task, dirPath: task.sourcePath, relativeDir: '',
+          extensionSet, subtitleSet, sourceFileNames, filesToProcess });
       }
 
+      progress.addDetail(`扫描完成，发现 ${filesToProcess.length} 个文件`);
+
+      // 批量并行处理
+      await processBatch({ task, filesToProcess, progress, extensionSet, subtitleSet, mkdirCache });
+
+      // 清理孤立文件
       if (task.deleteOrphaned) {
         await cleanOrphanedFiles({ task, sourceFileNames, progress, extensionSet, subtitleSet });
       }
@@ -135,40 +146,81 @@ export function createTaskRunner(options) {
     }
   }
 
-  async function scanDirectory({ task, dirPath, relativeDir, progress, extensionSet, subtitleSet, sourceFileNames, mkdirCache }) {
-    const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
+  // ===== 阶段 1: 收集文件列表 (不执行任何写操作) =====
+
+  async function collectFiles({ task, dirPath, relativeDir, extensionSet, subtitleSet, sourceFileNames, filesToProcess }) {
+    let entries;
+    try { entries = await fs.promises.readdir(dirPath, { withFileTypes: true }); } catch { return; }
+
     for (const entry of entries) {
       if (!isSafePathPart(entry.name)) continue;
       const fullPath = path.join(dirPath, entry.name);
       const relDir = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
+
       if (entry.isDirectory()) {
-        await scanDirectory({ task, dirPath: fullPath, relativeDir: relDir, progress, extensionSet, subtitleSet, sourceFileNames, mkdirCache });
+        await collectFiles({ task, dirPath: fullPath, relativeDir: relDir,
+          extensionSet, subtitleSet, sourceFileNames, filesToProcess });
       } else if (entry.isFile()) {
         const baseName = entry.name.replace(/\.[^.]+$/i, '');
-        if (hasExtension(entry.name, extensionSet) || (hasExtension(entry.name, subtitleSet) && task.downloadSubtitles)) {
+        const isMedia = hasExtension(entry.name, extensionSet);
+        const isSubtitle = hasExtension(entry.name, subtitleSet) && task.downloadSubtitles;
+
+        if (isMedia || isSubtitle) {
           sourceFileNames.add(relativeDir ? `${relativeDir}/${baseName}` : baseName);
+          filesToProcess.push({
+            filePath: fullPath,
+            relativeDir,
+            fileName: entry.name,
+            isMedia,
+            isSubtitle,
+          });
         }
-        await processFile({ task, filePath: fullPath, relativeDir, progress, extensionSet, subtitleSet, sourceFileNames, mkdirCache });
       }
     }
   }
 
-  async function processFile({ task, filePath, relativeDir, progress, extensionSet, subtitleSet, mkdirCache }) {
-    const fileName = path.basename(filePath);
-    const targetDir = path.join(task.targetPath, relativeDir);
+  // ===== 阶段 2: 批量并行处理 =====
 
-    // 批量 mkdir (缓存已创建的目录)
-    if (!mkdirCache.has(targetDir)) {
-      await fs.promises.mkdir(targetDir, { recursive: true });
-      mkdirCache.add(targetDir);
+  async function processBatch({ task, filesToProcess, progress, extensionSet, subtitleSet, mkdirCache }) {
+    // 预创建所有需要的目录
+    const dirsNeeded = new Set();
+    for (const f of filesToProcess) {
+      dirsNeeded.add(path.join(task.targetPath, f.relativeDir));
+    }
+    for (const dir of dirsNeeded) {
+      if (!mkdirCache.has(dir)) {
+        await fs.promises.mkdir(dir, { recursive: true });
+        mkdirCache.add(dir);
+      }
     }
 
-    // 字幕文件处理
-    if (hasExtension(fileName, subtitleSet) && task.downloadSubtitles) {
+    // 分批并行处理
+    for (let i = 0; i < filesToProcess.length; i += WRITE_BATCH_SIZE) {
+      const batch = filesToProcess.slice(i, i + WRITE_BATCH_SIZE);
+      const results = await Promise.allSettled(
+        batch.map(f => processSingleFile({ task, file: f, progress, subtitleSet }))
+      );
+
+      // 统计失败
+      for (const r of results) {
+        if (r.status === 'rejected') {
+          progress.summary.failureCount++;
+          progress.addDetail(`处理失败: ${r.reason?.message || '未知错误'}`);
+        }
+      }
+    }
+  }
+
+  async function processSingleFile({ task, file, progress, subtitleSet }) {
+    const { filePath, relativeDir, fileName, isMedia, isSubtitle } = file;
+    const targetDir = path.join(task.targetPath, relativeDir);
+
+    // 字幕文件
+    if (isSubtitle) {
       const targetPath = path.join(targetDir, fileName);
       if (!task.overwriteExisting && await fileExists(targetPath)) {
         progress.summary.skippedCount++;
-        return;  // 跳过不记录日志 (减少写入)
+        return;
       }
       await fs.promises.copyFile(filePath, targetPath);
       progress.summary.subtitleCount++;
@@ -176,15 +228,26 @@ export function createTaskRunner(options) {
       return;
     }
 
-    // 媒体文件 → 生成 STRM
-    if (!hasExtension(fileName, extensionSet)) return;
+    // 媒体文件 → STRM
+    if (!isMedia) return;
 
     const strmName = fileName.replace(/\.[^.]+$/i, '.strm');
     const strmPath = path.join(targetDir, strmName);
 
-    if (!task.overwriteExisting && await fileExists(strmPath)) {
-      progress.summary.skippedCount++;
-      return;  // 跳过不记录日志
+    // 增量检查: STRM 已存在且比源文件新 → 跳过
+    if (!task.overwriteExisting) {
+      if (await fileExists(strmPath)) {
+        try {
+          const srcStat = await fs.promises.stat(filePath);
+          const strmStat = await fs.promises.stat(strmPath);
+          if (strmStat.mtimeMs >= srcStat.mtimeMs) {
+            progress.summary.skippedCount++;
+            return;  // STRM 比源文件新, 跳过
+          }
+        } catch {
+          // stat 失败则继续生成
+        }
+      }
     }
 
     const strmContent = buildStrmContent({ task, filePath, relativeDir, fileName });
@@ -195,10 +258,8 @@ export function createTaskRunner(options) {
 
   function buildStrmContent({ task, filePath, relativeDir, fileName }) {
     switch (task.strmFormat) {
-      case 'absolute':
-        return filePath;
-      case 'fileuri':
-        return `file://${filePath}`;
+      case 'absolute': return filePath;
+      case 'fileuri': return `file://${filePath}`;
       case 'custom': {
         const relPath = relativeDir ? `${relativeDir}/${fileName}` : fileName;
         const prefix = task.customUrlPrefix.replace(/\/+$/, '');
@@ -219,11 +280,7 @@ export function createTaskRunner(options) {
 
     async function cleanDir(dirPath, relativeDir) {
       let entries;
-      try {
-        entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
-      } catch {
-        return;
-      }
+      try { entries = await fs.promises.readdir(dirPath, { withFileTypes: true }); } catch { return; }
 
       for (const entry of entries) {
         if (!isSafePathPart(entry.name)) continue;
@@ -232,7 +289,6 @@ export function createTaskRunner(options) {
 
         if (entry.isDirectory()) {
           await cleanDir(fullPath, relDir);
-          // 删除空目录
           try {
             const remaining = await fs.promises.readdir(fullPath);
             if (remaining.length === 0) {
@@ -244,11 +300,9 @@ export function createTaskRunner(options) {
         }
 
         if (!entry.isFile()) continue;
-
         const ext = path.extname(entry.name).replace('.', '').toLowerCase();
         if (ext !== 'strm' && !subtitleSet.has(ext)) continue;
 
-        // 获取对应的源文件名 (不含扩展名)
         const baseName = entry.name.replace(/\.[^.]+$/i, '');
         const sourceKey = relativeDir ? `${relativeDir}/${baseName}` : baseName;
 
@@ -256,7 +310,7 @@ export function createTaskRunner(options) {
           try {
             await fs.promises.unlink(fullPath);
             deletedCount++;
-            progress.addDetail(`清理孤立文件 ${relDir}`);
+            progress.addDetail(`清理孤立 ${relDir}`);
           } catch (err) {
             progress.addDetail(`清理失败 ${relDir}: ${err.message}`);
           }
@@ -275,15 +329,35 @@ export function createTaskRunner(options) {
   function createRunProgress(runId, details, summary) {
     let timer = null;
     let pendingDetails = [];
-    const write = () => {
+    let lastDbWrite = 0;
+    const DB_WRITE_INTERVAL = 2000;  // DB 写入间隔 2 秒
+
+    const write = (force = false) => {
+      const now = Date.now();
+      if (!force && now - lastDbWrite < DB_WRITE_INTERVAL) {
+        // 还没到写入间隔, 只推 WebSocket
+        const appended = pendingDetails;
+        pendingDetails = [];
+        broadcastRunPatch(runId, {
+          processed_count: summary.processedCount,
+          subtitle_count: summary.subtitleCount,
+          skipped_count: summary.skippedCount,
+          failure_count: summary.failureCount,
+          details: appended,
+        });
+        return;
+      }
+
+      lastDbWrite = now;
       const appended = pendingDetails;
       pendingDetails = [];
       updateRunRecordAndBroadcast(runId, {
-        details: JSON.stringify(details.slice(0, 300)),
+        details: JSON.stringify(details.slice(0, 500)),
         processed_count: summary.processedCount, subtitle_count: summary.subtitleCount,
         skipped_count: summary.skippedCount, failure_count: summary.failureCount,
       }, appended);
     };
+
     return {
       details, summary,
       addDetail(message) {
@@ -294,7 +368,7 @@ export function createTaskRunner(options) {
         this.changed();
       },
       changed() { if (!timer) timer = setTimeout(() => { timer = null; write(); }, 1000); },
-      flush() { if (timer) { clearTimeout(timer); timer = null; } write(); },
+      flush() { if (timer) { clearTimeout(timer); timer = null; } write(true); },
     };
   }
 
