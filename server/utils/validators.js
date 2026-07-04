@@ -13,9 +13,9 @@ export function parseBoolean(value) {
   return Boolean(value);
 }
 
-export function clampInteger(value, min, max) {
+export function clampInteger(value, min, max, defaultVal) {
   const parsed = Number.parseInt(String(value), 10);
-  if (Number.isNaN(parsed)) return min;
+  if (Number.isNaN(parsed)) return defaultVal !== undefined ? defaultVal : min;
   return Math.max(min, Math.min(max, parsed));
 }
 

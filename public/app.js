@@ -638,25 +638,37 @@ async function saveTask(editId) {
 
 // ===== Runs =====
 let runsCache = [];
+let runsTotal = 0;
+let runsOffset = 0;
+const RUNS_PAGE_SIZE = 20;
 
 async function loadRunsView() {
   document.getElementById('topbar-action').style.display = 'none';
+  await loadRunsPage(0);
+}
 
-  runsCache = await api('/api/runs');
+async function loadRunsPage(offset) {
+  runsOffset = offset;
+  const data = await api(`/api/runs?limit=${RUNS_PAGE_SIZE}&offset=${offset}`);
+  runsCache = data.items;
+  runsTotal = data.total;
+
   const container = document.getElementById('view-runs');
+  const hasRuns = runsTotal > 0;
 
   // 清空按钮
   let clearBtnHtml = '';
-  if (runsCache.length > 0) {
+  if (hasRuns) {
     clearBtnHtml = `
-      <div style="display:flex;justify-content:flex-end;margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+        <span class="text-3 text-sm">共 ${runsTotal} 条记录</span>
         <button class="btn btn-ghost btn-sm btn-text-danger" onclick="clearAllRuns()">清空全部</button>
       </div>`;
   }
 
   // 文件变更日志
   let changeLogHtml = '';
-  if (fileChangeLog.length > 0) {
+  if (fileChangeLog.length > 0 && offset === 0) {
     const recent = fileChangeLog.slice(0, 10);
     changeLogHtml = `
       <div class="card change-log-card">
@@ -665,7 +677,7 @@ async function loadRunsView() {
       </div>`;
   }
 
-  if (!runsCache.length && !fileChangeLog.length) {
+  if (!hasRuns && !fileChangeLog.length) {
     container.innerHTML = `
       <div class="empty-state">
         <div class="empty-state-icon">○</div>
@@ -673,6 +685,17 @@ async function loadRunsView() {
       </div>`;
     return;
   }
+
+  // 分页按钮
+  const prevBtn = offset > 0
+    ? `<button class="btn btn-ghost btn-sm" onclick="loadRunsPage(${offset - RUNS_PAGE_SIZE})">上一页</button>`
+    : '';
+  const nextBtn = data.hasMore
+    ? `<button class="btn btn-ghost btn-sm" onclick="loadRunsPage(${offset + RUNS_PAGE_SIZE})">下一页</button>`
+    : '';
+  const paginationHtml = (prevBtn || nextBtn)
+    ? `<div style="display:flex;justify-content:center;gap:8px;margin-top:12px">${prevBtn} ${nextBtn}</div>`
+    : '';
 
   container.innerHTML = clearBtnHtml + changeLogHtml + runsCache.map(r => `
     <button class="card run-card run-${r.status}" onclick="openRunDetail('${r.id}')">
@@ -688,11 +711,12 @@ async function loadRunsView() {
         <span>失败 ${r.failureCount}</span>
       </div>
     </button>
-  `).join('');
+  `).join('') + paginationHtml;
 }
 
 async function openRunDetail(id) {
-  const run = runsCache.find(r => r.id === id) || await api(`/api/runs/${id}`);
+  // runsCache 只有当前页数据, 直接从 API 获取
+  const run = await api(`/api/runs/${id}`);
 
   const container = document.getElementById('view-run-detail');
   container.innerHTML = `

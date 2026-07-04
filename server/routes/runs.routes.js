@@ -1,11 +1,19 @@
 import { Router } from 'express';
+import { sanitizeText, clampInteger } from '../utils/validators.js';
 
 export function createRunsRouter(deps) {
-  const { requireAuth, loadRuns, getRunById, deleteRunRecords, clearAllRuns } = deps;
+  const { requireAuth, loadRuns, loadRunsPaginated, getRunById, deleteRunRecords, clearAllRuns } = deps;
   const router = Router();
 
-  router.get('/', requireAuth(), (_req, res) => {
-    try { res.json(loadRuns()); } catch (e) { res.status(500).json({ error: e.message }); }
+  // 分页查询
+  router.get('/', requireAuth(), (req, res) => {
+    try {
+      const limit = clampInteger(req.query.limit, 1, 100, 20);
+      const offset = clampInteger(req.query.offset, 0, 1000000, 0);
+      const taskId = sanitizeText(req.query.taskId) || null;
+      const status = sanitizeText(req.query.status) || null;
+      res.json(loadRunsPaginated({ limit, offset, taskId, status }));
+    } catch (e) { res.status(500).json({ error: e.message }); }
   });
 
   router.get('/:id', requireAuth(), (req, res) => {

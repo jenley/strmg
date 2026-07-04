@@ -55,6 +55,7 @@ export function mountApiRoutes(app, ctx) {
   app.use('/api/runs', createRunsRouter({
     requireAuth: auth.requireAuth,
     loadRuns: () => runStore.loadRuns(),
+    loadRunsPaginated: (opts) => runStore.loadRunsPaginated(opts),
     getRunById: (id) => runStore.getRunById(id),
     deleteRunRecords: runStore.deleteRunRecords,
     clearAllRuns: runStore.clearAllRuns,

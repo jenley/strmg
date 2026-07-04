@@ -90,21 +90,21 @@ export function createTaskRunner(options) {
     const progress = createRunProgress(run.id, details, summary);
     const extensionSet = buildExtensionSet(task.downloadExtensions);
     const subtitleSet = buildExtensionSet(defaultSubtitleExtensions);
+    const mkdirCache = new Set();  // 缓存已创建的目录, 避免重复 mkdir
 
     try {
       await fs.promises.mkdir(task.targetPath, { recursive: true });
+      mkdirCache.add(task.targetPath);
 
-      // 收集源文件的相对路径集合 (用于孤立文件检测)
       const sourceFileNames = new Set();
 
       const stat = await fs.promises.stat(task.sourcePath);
       if (stat.isFile()) {
-        await processFile({ task, filePath: task.sourcePath, relativeDir: '', progress, extensionSet, subtitleSet, sourceFileNames });
+        await processFile({ task, filePath: task.sourcePath, relativeDir: '', progress, extensionSet, subtitleSet, sourceFileNames, mkdirCache });
       } else {
-        await scanDirectory({ task, dirPath: task.sourcePath, relativeDir: '', progress, extensionSet, subtitleSet, sourceFileNames });
+        await scanDirectory({ task, dirPath: task.sourcePath, relativeDir: '', progress, extensionSet, subtitleSet, sourceFileNames, mkdirCache });
       }
 
-      // 清理孤立文件
       if (task.deleteOrphaned) {
         await cleanOrphanedFiles({ task, sourceFileNames, progress, extensionSet, subtitleSet });
       }
@@ -117,7 +117,7 @@ export function createTaskRunner(options) {
         message: summary.failureCount > 0
           ? `完成，${summary.failureCount} 个失败`
           : `完成，生成 ${summary.processedCount} 个 STRM，字幕 ${summary.subtitleCount} 个`,
-        details: JSON.stringify(details.slice(0, 300)),
+        details: JSON.stringify(details.slice(0, 500)),
         processed_count: summary.processedCount,
         subtitle_count: summary.subtitleCount,
         skipped_count: summary.skippedCount,
@@ -128,63 +128,63 @@ export function createTaskRunner(options) {
       progress.flush();
       updateRunRecordAndBroadcast(run.id, {
         completed_at: now(), status: 'error', message: formatError(error),
-        details: JSON.stringify(details.slice(0, 300)),
+        details: JSON.stringify(details.slice(0, 500)),
         processed_count: summary.processedCount, subtitle_count: summary.subtitleCount,
         skipped_count: summary.skippedCount, failure_count: 1,
       });
     }
   }
 
-  async function scanDirectory({ task, dirPath, relativeDir, progress, extensionSet, subtitleSet, sourceFileNames }) {
+  async function scanDirectory({ task, dirPath, relativeDir, progress, extensionSet, subtitleSet, sourceFileNames, mkdirCache }) {
     const entries = await fs.promises.readdir(dirPath, { withFileTypes: true });
     for (const entry of entries) {
       if (!isSafePathPart(entry.name)) continue;
       const fullPath = path.join(dirPath, entry.name);
       const relDir = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
       if (entry.isDirectory()) {
-        await scanDirectory({ task, dirPath: fullPath, relativeDir: relDir, progress, extensionSet, subtitleSet, sourceFileNames });
+        await scanDirectory({ task, dirPath: fullPath, relativeDir: relDir, progress, extensionSet, subtitleSet, sourceFileNames, mkdirCache });
       } else if (entry.isFile()) {
-        // 记录源文件名 (不含扩展名, 用于匹配 .strm)
         const baseName = entry.name.replace(/\.[^.]+$/i, '');
         if (hasExtension(entry.name, extensionSet) || (hasExtension(entry.name, subtitleSet) && task.downloadSubtitles)) {
           sourceFileNames.add(relativeDir ? `${relativeDir}/${baseName}` : baseName);
         }
-        await processFile({ task, filePath: fullPath, relativeDir, progress, extensionSet, subtitleSet, sourceFileNames });
+        await processFile({ task, filePath: fullPath, relativeDir, progress, extensionSet, subtitleSet, sourceFileNames, mkdirCache });
       }
     }
   }
 
-  async function processFile({ task, filePath, relativeDir, progress, extensionSet, subtitleSet }) {
+  async function processFile({ task, filePath, relativeDir, progress, extensionSet, subtitleSet, mkdirCache }) {
     const fileName = path.basename(filePath);
+    const targetDir = path.join(task.targetPath, relativeDir);
+
+    // 批量 mkdir (缓存已创建的目录)
+    if (!mkdirCache.has(targetDir)) {
+      await fs.promises.mkdir(targetDir, { recursive: true });
+      mkdirCache.add(targetDir);
+    }
 
     // 字幕文件处理
     if (hasExtension(fileName, subtitleSet) && task.downloadSubtitles) {
-      const targetDir = path.join(task.targetPath, relativeDir);
-      await fs.promises.mkdir(targetDir, { recursive: true });
       const targetPath = path.join(targetDir, fileName);
       if (!task.overwriteExisting && await fileExists(targetPath)) {
         progress.summary.skippedCount++;
-        progress.addDetail(`${fileName} 字幕已存在，跳过`);
-        return;
+        return;  // 跳过不记录日志 (减少写入)
       }
       await fs.promises.copyFile(filePath, targetPath);
       progress.summary.subtitleCount++;
-      progress.addDetail(`${fileName} 字幕复制成功`);
+      progress.addDetail(`${fileName} 字幕复制`);
       return;
     }
 
     // 媒体文件 → 生成 STRM
     if (!hasExtension(fileName, extensionSet)) return;
 
-    const targetDir = path.join(task.targetPath, relativeDir);
-    await fs.promises.mkdir(targetDir, { recursive: true });
     const strmName = fileName.replace(/\.[^.]+$/i, '.strm');
     const strmPath = path.join(targetDir, strmName);
 
     if (!task.overwriteExisting && await fileExists(strmPath)) {
       progress.summary.skippedCount++;
-      progress.addDetail(`${strmName} 已存在，跳过`);
-      return;
+      return;  // 跳过不记录日志
     }
 
     const strmContent = buildStrmContent({ task, filePath, relativeDir, fileName });
@@ -293,7 +293,7 @@ export function createTaskRunner(options) {
         appendRunLog(runId, timed);
         this.changed();
       },
-      changed() { if (!timer) timer = setTimeout(() => { timer = null; write(); }, 300); },
+      changed() { if (!timer) timer = setTimeout(() => { timer = null; write(); }, 1000); },
       flush() { if (timer) { clearTimeout(timer); timer = null; } write(); },
     };
   }

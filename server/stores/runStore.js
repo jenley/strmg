@@ -5,6 +5,12 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
   const insertRunLog = db.prepare('INSERT INTO run_logs (run_id, line_index, message, created_at) VALUES (?, ?, ?, ?)');
   let runCountSincePrune = 0;
 
+  // 允许更新的列白名单
+  const ALLOWED_COLUMNS = new Set([
+    'completed_at', 'status', 'message', 'details',
+    'processed_count', 'subtitle_count', 'skipped_count', 'failure_count',
+  ]);
+
   function createRunRecord(run) {
     const tx = db.transaction(() => {
       db.prepare(`
@@ -20,12 +26,6 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
     runCountSincePrune++;
     if (runCountSincePrune >= 10) { pruneRuns(); runCountSincePrune = 0; }
   }
-
-  // 允许更新的列白名单
-  const ALLOWED_COLUMNS = new Set([
-    'completed_at', 'status', 'message', 'details',
-    'processed_count', 'subtitle_count', 'skipped_count', 'failure_count',
-  ]);
 
   function updateRunRecord(runId, values) {
     const normalized = { ...values };
@@ -51,9 +51,8 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
     insertRunLog.run(runId, nextIdx, String(message || ''), now());
   }
 
-  function mapRunRow(row) {
-    const logRows = db.prepare('SELECT message FROM run_logs WHERE run_id=? ORDER BY line_index ASC').all(row.id);
-    const logs = logRows.map(r => r.message);
+  function mapRunRow(row, logsMap = null) {
+    const logs = logsMap ? (logsMap.get(row.id) || []) : loadRunLogs(row.id);
     return {
       id: row.id, taskId: row.task_id, taskName: row.task_name,
       triggerType: row.trigger_type, startedAt: row.started_at, completedAt: row.completed_at,
@@ -64,6 +63,45 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
     };
   }
 
+  // 批量加载日志 (消除 N+1 查询)
+  function batchLoadRunLogsMap(rows) {
+    if (!rows.length) return new Map();
+    const placeholders = rows.map(() => '?').join(',');
+    const ids = rows.map(r => r.id);
+    const logRows = db.prepare(`
+      SELECT run_id, message FROM run_logs
+      WHERE run_id IN (${placeholders})
+      ORDER BY run_id, line_index ASC
+    `).all(...ids);
+    const map = new Map();
+    for (const lr of logRows) {
+      if (!map.has(lr.run_id)) map.set(lr.run_id, []);
+      map.get(lr.run_id).push(lr.message);
+    }
+    return map;
+  }
+
+  function loadRunLogs(runId) {
+    return db.prepare('SELECT message FROM run_logs WHERE run_id=? ORDER BY line_index ASC').all(runId).map(r => r.message);
+  }
+
+  // ===== 分页查询 =====
+
+  function loadRunsPaginated({ limit = 20, offset = 0, taskId = null, status = null } = {}) {
+    let where = '1=1';
+    const params = [];
+    if (taskId) { where += ' AND task_id = ?'; params.push(taskId); }
+    if (status) { where += ' AND status = ?'; params.push(status); }
+
+    const total = Number(db.prepare(`SELECT COUNT(*) AS c FROM runs WHERE ${where}`).get(...params)?.c || 0);
+    const rows = db.prepare(`SELECT * FROM runs WHERE ${where} ORDER BY started_at DESC LIMIT ? OFFSET ?`).all(...params, limit, offset);
+    const logsMap = batchLoadRunLogsMap(rows);
+    const items = rows.map(r => mapRunRow(r, logsMap));
+
+    return { items, total, limit, offset, hasMore: offset + limit < total };
+  }
+
+  // 保留旧接口用于兼容 (内部任务等)
   function loadRuns() {
     return db.prepare('SELECT * FROM runs ORDER BY started_at DESC').all().map(mapRunRow);
   }
@@ -92,16 +130,15 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
     return Number(result.changes || 0);
   }
 
-  function pruneRuns() {
-    db.prepare(`DELETE FROM runs WHERE id NOT IN (SELECT id FROM runs ORDER BY started_at DESC LIMIT ?)`).run(getMaxRunHistory());
-  }
-
   function clearAllRuns() {
     return db.transaction(() => {
       db.prepare("DELETE FROM run_logs WHERE run_id IN (SELECT id FROM runs WHERE status != 'running')").run();
-      const result = db.prepare("DELETE FROM runs WHERE status != 'running'").run();
-      return Number(result.changes || 0);
+      return db.prepare("DELETE FROM runs WHERE status != 'running'").run();
     })();
+  }
+
+  function pruneRuns() {
+    db.prepare(`DELETE FROM runs WHERE id NOT IN (SELECT id FROM runs ORDER BY started_at DESC LIMIT ?)`).run(getMaxRunHistory());
   }
 
   function cleanupExpiredRuns() {
@@ -113,5 +150,5 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
     })();
   }
 
-  return { createRunRecord, updateRunRecord, appendRunLog, loadRuns, loadRunsByTask, getRunById, deleteRunRecords, clearAllRuns, cleanupExpiredRuns };
+  return { createRunRecord, updateRunRecord, appendRunLog, loadRuns, loadRunsPaginated, loadRunsByTask, getRunById, deleteRunRecords, clearAllRuns, cleanupExpiredRuns };
 }

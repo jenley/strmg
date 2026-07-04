@@ -9,8 +9,8 @@ services:
       - TZ=Asia/Shanghai
     volumes:
       - ./data:/app/data
-      - /vol1/1000/MP-data:/MP-data:ro
-      - /vol1/1000/CloudNAS:/CloudNAS:rslave,ro
+      - /vol1/1000/MP-data:/MP-data
+      - /vol1/1000/CloudNAS:/CloudNAS:rslave
     restart: unless-stopped
     deploy:
       resources:
