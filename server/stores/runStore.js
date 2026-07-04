@@ -133,7 +133,8 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
   function clearAllRuns() {
     return db.transaction(() => {
       db.prepare("DELETE FROM run_logs WHERE run_id IN (SELECT id FROM runs WHERE status != 'running')").run();
-      return db.prepare("DELETE FROM runs WHERE status != 'running'").run();
+      const result = db.prepare("DELETE FROM runs WHERE status != 'running'").run();
+      return Number(result.changes || 0);
     })();
   }
 

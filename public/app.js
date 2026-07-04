@@ -801,11 +801,11 @@ async function loadSettingsView() {
       <div class="settings-list">
         <div class="settings-row">
           <span class="settings-label">端口</span>
-          <span class="settings-value">${config.port}</span>
+          <input type="number" id="set-port" value="${config.port}" min="1" max="65535" class="settings-value-input">
         </div>
         <div class="settings-row">
           <span class="settings-label">时区</span>
-          <span class="settings-value">${esc(config.timezone)}</span>
+          <input type="text" id="set-timezone" value="${esc(config.timezone)}" class="settings-value-input" placeholder="Asia/Shanghai">
         </div>
         <div class="settings-row">
           <span class="settings-label">日志自动清理</span>
@@ -813,11 +813,11 @@ async function loadSettingsView() {
         </div>
         <div class="settings-row">
           <span class="settings-label">日志保留天数</span>
-          <span class="settings-value">${config.logRetentionDays} 天</span>
+          <input type="number" id="set-retention" value="${config.logRetentionDays}" min="1" max="3650" class="settings-value-input">
         </div>
         <div class="settings-row">
           <span class="settings-label">最大记录数</span>
-          <span class="settings-value">${config.maxRunHistory} 条</span>
+          <input type="number" id="set-maxhistory" value="${config.maxRunHistory}" min="10" max="100000" class="settings-value-input">
         </div>
       </div>
     </div>
@@ -860,13 +860,22 @@ async function loadSettingsView() {
 }
 
 async function saveSettings() {
+  const port = Number(document.getElementById('set-port').value);
+  const timezone = document.getElementById('set-timezone').value.trim();
   const cleanup = document.getElementById('set-cleanup').checked;
+  const retention = Number(document.getElementById('set-retention').value);
+  const maxHistory = Number(document.getElementById('set-maxhistory').value);
+
+  if (!port || port < 1 || port > 65535) { toast('端口必须是 1-65535'); return; }
+  if (!timezone) { toast('时区不能为空'); return; }
+  if (!retention || retention < 1) { toast('保留天数必须大于 0'); return; }
+  if (!maxHistory || maxHistory < 10) { toast('最大记录数必须大于 10'); return; }
+
   try {
-    const config = await api('/api/config');
     await api('/api/config', { method: 'PUT', body: {
-      port: config.port, logCleanupEnabled: cleanup,
-      logRetentionDays: config.logRetentionDays, maxRunHistory: config.maxRunHistory,
-      timezone: config.timezone,
+      port, logCleanupEnabled: cleanup,
+      logRetentionDays: retention, maxRunHistory: maxHistory,
+      timezone,
     }});
     toast('已保存');
   } catch (err) { toast(err.message); }
