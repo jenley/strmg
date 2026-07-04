@@ -4,7 +4,7 @@
   --border: #f0eeeb;
   --border-strong: #e5e2dd;
   --text: #1a1816;
-  --text-2: #75706a;
+  --text-2: #6e6963;
   --text-3: #6e6963;
   --accent: #b08040;
   --accent-soft: #f8f0e4;
@@ -32,7 +32,7 @@
     --border: #2a2826;
     --border-strong: #3a3835;
     --text: #e8e6e3;
-    --text-2: #9a9590;
+    --text-2: #8a8580;
     --text-3: #8a8580;
     --accent: #c89050;
     --accent-soft: #2a2018;
@@ -201,8 +201,8 @@ body {
 }
 
 .btn-icon {
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   border-radius: var(--radius-sm);
   background: transparent;
@@ -608,7 +608,7 @@ body {
 
 .file-select select {
   width: 100%;
-  height: 40px;
+  height: 44px;
   padding: 0 14px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
@@ -678,7 +678,7 @@ body {
 
 .settings-value-input {
   width: 140px;
-  height: 32px;
+  height: 36px;
   padding: 0 8px;
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
@@ -699,7 +699,7 @@ body {
 }
 
 .settings-value-select {
-  height: 32px;
+  height: 36px;
   padding: 0 28px 0 10px;
   border: 1px solid var(--border);
   border-radius: var(--radius-xs);
@@ -746,7 +746,7 @@ body {
   left: 2px;
   width: 22px;
   height: 22px;
-  background: white;
+  background: var(--surface);
   border-radius: 50%;
   transition: transform 0.2s;
 }
@@ -1035,7 +1035,7 @@ body {
 .path-browser-item {
   display: flex;
   align-items: center;
-  height: 40px;
+  height: 44px;
   padding: 0 12px;
   background: var(--surface);
   border-bottom: 1px solid var(--border);
@@ -1178,7 +1178,7 @@ body {
 
 /* ===== 设置页内嵌表单 ===== */
 .settings-form-input {
-  height: 40px;
+  height: 44px;
   padding: 0 12px;
   border: 1px solid var(--border-strong);
   border-radius: var(--radius-sm);
