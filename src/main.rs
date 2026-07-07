@@ -1,20 +1,23 @@
+mod api;
+mod auth;
 mod cli;
 mod config;
 mod db;
 mod models;
 mod runner;
+mod ws;
 
 use clap::Parser;
 use cli::{Cli, Command};
+use std::sync::{Arc, Mutex};
 
 #[tokio::main]
 async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let cli = Cli::parse();
 
     match cli.command {
-        Command::Serve { config: _ } => {
-            eprintln!("serve: not yet implemented (Phase 2)");
-            std::process::exit(1);
+        Command::Serve { config: config_path } => {
+            cmd_serve(config_path).await?;
         }
         Command::Run { task_id, all, dry } => {
             cmd_run(task_id, all, dry).await?;
@@ -44,6 +47,72 @@ fn open_db() -> Result<rusqlite::Connection, Box<dyn std::error::Error>> {
     Ok(conn)
 }
 
+async fn cmd_serve(config_path: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
+    let cfg = config::load_config(config_path.as_deref().or(find_config()))?;
+    let conn = open_db()?;
+    let conn = Arc::new(Mutex::new(conn));
+    let hub = Arc::new(ws::WsHub::new());
+
+    // Ensure auth is set up (create default admin if none exists)
+    {
+        let c = conn.lock().unwrap();
+        let has_password: bool = c.query_row(
+            "SELECT COUNT(*) FROM settings WHERE key = 'admin_password_hash'",
+            [],
+            |row| row.get::<_, i64>(0),
+        ).unwrap_or(0) > 0;
+
+        if !has_password && cfg.auth.admin_password.is_empty() {
+            // First run — generate a default token
+            let token = auth::generate_token();
+            let hash = auth::hash_token(&token);
+            let _ = c.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('session_token_hash', ?1)",
+                [&hash],
+            );
+            eprintln!("首次启动，已生成访问 token: {}", token);
+            eprintln!("请保存此 token，用于 API 认证。");
+        } else if !has_password {
+            // Password from config
+            let hash = auth::hash_password(&cfg.auth.admin_password);
+            let _ = c.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_password_hash', ?1)",
+                [&hash],
+            );
+        }
+    }
+
+    let port = cfg.server.port;
+    let host = cfg.server.host.clone();
+
+    // Build router
+    let api_router = api::router(conn.clone());
+
+    // WebSocket route
+    let ws_state: api::ws::AppState = (conn.clone(), hub.clone());
+    let ws_router = axum::Router::new()
+        .route("/ws/runs", axum::routing::get(api::ws::ws_handler))
+        .with_state(ws_state);
+
+    // Static files: serve web/ if it exists, otherwise public/
+    let web_dir = if std::path::Path::new("web").exists() { "web" } else { "public" };
+    let static_service = tower_http::services::ServeDir::new(web_dir);
+
+    let app = axum::Router::new()
+        .merge(api_router)
+        .merge(ws_router)
+        .fallback_service(static_service)
+        .layer(tower_http::cors::CorsLayer::permissive());
+
+    let addr = format!("{}:{}", host, port);
+    eprintln!("strmg 服务启动于 http://{}", addr);
+
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    axum::serve(listener, app).await?;
+
+    Ok(())
+}
+
 async fn cmd_run(
     task_id: Option<i64>,
     all: bool,
@@ -53,7 +122,7 @@ async fn cmd_run(
     let now = db::chrono_now();
 
     if dry {
-        eprintln!("--dry 模式: 仅预览，不写文件 (Phase 2 实现)");
+        eprintln!("--dry 模式: 仅预览，不写文件");
     }
 
     if all {
@@ -64,7 +133,7 @@ async fn cmd_run(
             return Ok(());
         }
         println!("执行 {} 个启用的任务...", enabled.len());
-        let conn = std::sync::Arc::new(std::sync::Mutex::new(conn));
+        let conn = Arc::new(Mutex::new(conn));
         for task in enabled {
             println!("\n▶ 任务 {}: {}", task.id, task.name);
             let run_id = format!("{}-{}-cli", task.id, now);
@@ -128,7 +197,7 @@ async fn cmd_run(
         };
         db::runs::create(&conn, &run)?;
 
-        let conn = std::sync::Arc::new(std::sync::Mutex::new(conn));
+        let conn = Arc::new(Mutex::new(conn));
         let stats = runner::execute_task(conn.clone(), &task, &run_id)
             .await.map_err(|e| -> Box<dyn std::error::Error> { e })?;
         let c = conn.lock().unwrap();
