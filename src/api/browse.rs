@@ -30,7 +30,18 @@ async fn browse_dir(
 
     let read_dir = std::fs::read_dir(&dir).map_err(|_| StatusCode::NOT_FOUND)?;
 
-    let mut entries = Vec::new();
+    // Calculate parent path
+    let parent = if dir == "/" {
+        None
+    } else {
+        let trimmed = dir.trim_end_matches('/');
+        trimmed.rfind('/').map(|i| {
+            if i == 0 { "/".to_string() } else { trimmed[..i].to_string() }
+        })
+    };
+
+    let mut directories = Vec::new();
+
     for entry in read_dir.flatten() {
         let name = entry.file_name().to_string_lossy().to_string();
         // Skip hidden files
@@ -38,25 +49,24 @@ async fn browse_dir(
             continue;
         }
         let is_dir = entry.file_type().map(|t| t.is_dir()).unwrap_or(false);
+        if !is_dir {
+            continue; // Only show directories for path browser
+        }
         let path = format!("{}/{}", dir.trim_end_matches('/'), name);
-        entries.push(json!({
+        directories.push(json!({
             "name": name,
             "path": path,
-            "isDirectory": is_dir,
         }));
     }
 
-    // Sort: directories first, then files
-    entries.sort_by(|a, b| {
-        let a_is_dir = a["isDirectory"].as_bool().unwrap_or(false);
-        let b_is_dir = b["isDirectory"].as_bool().unwrap_or(false);
-        b_is_dir.cmp(&a_is_dir).then_with(|| {
-            a["name"].as_str().unwrap_or("").cmp(b["name"].as_str().unwrap_or(""))
-        })
+    // Sort directories alphabetically
+    directories.sort_by(|a, b| {
+        a["name"].as_str().unwrap_or("").cmp(b["name"].as_str().unwrap_or(""))
     });
 
     Ok(Json(json!({
         "path": dir,
-        "entries": entries,
+        "parent": parent,
+        "directories": directories,
     })))
 }

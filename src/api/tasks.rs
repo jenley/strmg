@@ -38,6 +38,7 @@ async fn get_task(
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct CreateTaskBody {
     name: String,
     source_path: String,
@@ -102,6 +103,7 @@ async fn create_task(
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct UpdateTaskBody {
     #[serde(default)]
     name: Option<String>,
