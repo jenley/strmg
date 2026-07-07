@@ -65,15 +65,14 @@ async fn cmd_serve(config_path: Option<String>) -> Result<(), Box<dyn std::error
         ).unwrap_or(0) > 0;
 
         if !has_password && cfg.auth.admin_password.is_empty() {
-            // First run — generate a default token
-            let token = auth::generate_token();
-            let hash = auth::hash_token(&token);
+            // First run — set default password "admin"
+            let hash = auth::hash_password("admin");
             let _ = c.execute(
-                "INSERT OR REPLACE INTO settings (key, value) VALUES ('session_token_hash', ?1)",
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_password_hash', ?1)",
                 [&hash],
             );
-            eprintln!("首次启动，已生成访问 token: {}", token);
-            eprintln!("请保存此 token，用于 API 认证。");
+            eprintln!("首次启动，默认密码: admin");
+            eprintln!("请登录后修改密码。");
         } else if !has_password {
             // Password from config
             let hash = auth::hash_password(&cfg.auth.admin_password);

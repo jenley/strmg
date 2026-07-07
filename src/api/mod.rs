@@ -1,3 +1,4 @@
+pub mod auth;
 pub mod tasks;
 pub mod runs;
 pub mod config_api;
@@ -16,6 +17,7 @@ pub type AppState = Arc<Mutex<Connection>>;
 
 pub fn router(state: AppState) -> Router {
     Router::new()
+        .nest("/api/auth", auth::routes(state.clone()))
         .nest("/api/tasks", tasks::routes(state.clone()))
         .nest("/api/runs", runs::routes(state.clone()))
         .nest("/api/config", config_api::routes(state.clone()))
