@@ -9,8 +9,6 @@ services:
     volumes:
       - ./config.toml:/app/config.toml
       - ./data:/app/data
-      - /vol1/1000/MP-data:/mnt/media:ro
-      - /vol1/1000/CloudNAS:/mnt/library:ro
     environment:
       - TZ=Asia/Shanghai
     deploy:
