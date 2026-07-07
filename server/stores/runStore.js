@@ -5,6 +5,9 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
   const insertRunLog = db.prepare('INSERT INTO run_logs (run_id, line_index, message, created_at) VALUES (?, ?, ?, ?)');
   let runCountSincePrune = 0;
 
+  // 内存缓存: run_id → 下一个可用的 line_index，避免每次 appendRunLog 都查 MAX
+  const nextLineIndexCache = new Map();
+
   // 允许更新的列白名单
   const ALLOWED_COLUMNS = new Set([
     'completed_at', 'status', 'message', 'details',
@@ -12,17 +15,20 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
   ]);
 
   function createRunRecord(run) {
+    const initialDetails = run.details || [];
     const tx = db.transaction(() => {
       db.prepare(`
         INSERT INTO runs (id, task_id, task_name, trigger_type, started_at, completed_at, status, message, details,
           processed_count, subtitle_count, skipped_count, failure_count)
         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
       `).run(run.id, run.taskId, run.taskName, run.triggerType, run.startedAt, run.completedAt,
-        run.status, run.message, JSON.stringify(run.details || []),
+        run.status, run.message, JSON.stringify(initialDetails),
         run.processedCount || 0, run.subtitleCount || 0, run.skippedCount || 0, run.failureCount || 0);
-      (run.details || []).forEach((msg, i) => insertRunLog.run(run.id, i, String(msg || ''), now()));
+      initialDetails.forEach((msg, i) => insertRunLog.run(run.id, i, String(msg || ''), now()));
     });
     tx();
+    // 初始化缓存: 下一个可用行索引 = 初始日志数
+    nextLineIndexCache.set(run.id, initialDetails.length);
     runCountSincePrune++;
     if (runCountSincePrune >= 10) { pruneRuns(); runCountSincePrune = 0; }
   }
@@ -30,13 +36,16 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
   function updateRunRecord(runId, values) {
     const normalized = { ...values };
     if (Array.isArray(values.details)) {
-      const existingCount = Number(db.prepare('SELECT COUNT(*) AS c FROM run_logs WHERE run_id=?').get(runId)?.c || 0);
+      // 使用内存缓存获取已写入的日志数，避免每次 SELECT COUNT(*)
+      const existingCount = nextLineIndexCache.get(runId)
+        ?? Number(db.prepare('SELECT COUNT(*) AS c FROM run_logs WHERE run_id=?').get(runId)?.c || 0);
       const newMsgs = values.details.slice(existingCount);
       if (newMsgs.length) {
         const tx = db.transaction(() => {
           newMsgs.forEach((msg, i) => insertRunLog.run(runId, existingCount + i, String(msg || ''), now()));
         });
         tx();
+        nextLineIndexCache.set(runId, existingCount + newMsgs.length);
       }
       normalized.details = JSON.stringify(values.details.slice(-300));
     }
@@ -47,8 +56,26 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
   }
 
   function appendRunLog(runId, message) {
-    const nextIdx = Number(db.prepare('SELECT COALESCE(MAX(line_index),-1)+1 AS n FROM run_logs WHERE run_id=?').get(runId)?.n || 0);
+    // O(1): 从内存缓存获取下一个行索引，不再查询数据库
+    let nextIdx = nextLineIndexCache.get(runId);
+    if (nextIdx === undefined) {
+      // 仅首次（缓存未命中）才查库
+      nextIdx = Number(db.prepare('SELECT COALESCE(MAX(line_index),-1)+1 AS n FROM run_logs WHERE run_id=?').get(runId)?.n || 0);
+    }
     insertRunLog.run(runId, nextIdx, String(message || ''), now());
+    nextLineIndexCache.set(runId, nextIdx + 1);
+  }
+
+  // 轻量映射: 不加载日志，仅用于删除前的状态检查
+  function mapRunRowLite(row) {
+    return {
+      id: row.id, taskId: row.task_id, taskName: row.task_name,
+      triggerType: row.trigger_type, startedAt: row.started_at, completedAt: row.completed_at,
+      status: row.status, message: row.message,
+      details: safeParseJsonArray(row.details),
+      processedCount: Number(row.processed_count), subtitleCount: Number(row.subtitle_count),
+      skippedCount: Number(row.skipped_count), failureCount: Number(row.failure_count),
+    };
   }
 
   function mapRunRow(row, logsMap = null) {
@@ -103,11 +130,15 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
 
   // 保留旧接口用于兼容 (内部任务等)
   function loadRuns() {
-    return db.prepare('SELECT * FROM runs ORDER BY started_at DESC').all().map(mapRunRow);
+    const rows = db.prepare('SELECT * FROM runs ORDER BY started_at DESC').all();
+    const logsMap = batchLoadRunLogsMap(rows);
+    return rows.map(r => mapRunRow(r, logsMap));
   }
 
   function loadRunsByTask(taskId) {
-    return db.prepare('SELECT * FROM runs WHERE task_id=? ORDER BY started_at DESC').all(taskId).map(mapRunRow);
+    const rows = db.prepare('SELECT * FROM runs WHERE task_id=? ORDER BY started_at DESC').all(taskId);
+    const logsMap = batchLoadRunLogsMap(rows);
+    return rows.map(r => mapRunRow(r, logsMap));
   }
 
   function getRunById(id) {
@@ -116,30 +147,53 @@ export function createRunStore({ db, getMaxRunHistory, getLogCleanupEnabled, get
   }
 
   function deleteRunRecords(ids) {
-    const runs = ids.map(id => getRunById(id)).filter(Boolean);
+    // 批量查询代替逐个 getRunById (消除 N+1)
+    if (!ids.length) return 0;
+    const queryPh = ids.map(() => '?').join(',');
+    const rows = db.prepare(`SELECT * FROM runs WHERE id IN (${queryPh})`).all(...ids);
+    const runs = rows.map(mapRunRowLite);
     if (runs.some(r => r.status === 'running')) {
       const e = new Error('运行中的记录不能删除。'); e.status = 409; throw e;
     }
     const targetIds = runs.map(r => r.id);
     if (!targetIds.length) return 0;
-    const placeholders = targetIds.map(() => '?').join(',');
+    const delPh = targetIds.map(() => '?').join(',');
     const result = db.transaction(() => {
-      db.prepare(`DELETE FROM run_logs WHERE run_id IN (${placeholders})`).run(...targetIds);
-      return db.prepare(`DELETE FROM runs WHERE id IN (${placeholders})`).run(...targetIds);
+      db.prepare(`DELETE FROM run_logs WHERE run_id IN (${delPh})`).run(...targetIds);
+      return db.prepare(`DELETE FROM runs WHERE id IN (${delPh})`).run(...targetIds);
     })();
+    for (const id of targetIds) nextLineIndexCache.delete(id);
     return Number(result.changes || 0);
   }
 
   function clearAllRuns() {
-    return db.transaction(() => {
+    const result = db.transaction(() => {
       db.prepare("DELETE FROM run_logs WHERE run_id IN (SELECT id FROM runs WHERE status != 'running')").run();
-      const result = db.prepare("DELETE FROM runs WHERE status != 'running'").run();
-      return Number(result.changes || 0);
+      return db.prepare("DELETE FROM runs WHERE status != 'running'").run();
     })();
+    // 清理内存缓存，防止泄漏
+    for (const [id] of nextLineIndexCache) {
+      // 保留仍在运行的 run 的缓存
+      const row = db.prepare('SELECT 1 FROM runs WHERE id=?').get(id);
+      if (!row) nextLineIndexCache.delete(id);
+    }
+    return Number(result.changes || 0);
   }
 
   function pruneRuns() {
-    db.prepare(`DELETE FROM runs WHERE id NOT IN (SELECT id FROM runs ORDER BY started_at DESC LIMIT ?)`).run(getMaxRunHistory());
+    // 用范围删除替代 NOT IN 子查询: 找到第 N 条的 started_at，删除更早的记录
+    const maxHistory = getMaxRunHistory();
+    const cutoff = db.prepare('SELECT started_at FROM runs ORDER BY started_at DESC LIMIT 1 OFFSET ?').get(maxHistory - 1);
+    if (!cutoff) return;
+    const oldIds = db.prepare('SELECT id FROM runs WHERE started_at < ?').all(cutoff.started_at).map(r => r.id);
+    if (!oldIds.length) return;
+    const placeholders = oldIds.map(() => '?').join(',');
+    db.transaction(() => {
+      db.prepare(`DELETE FROM run_logs WHERE run_id IN (${placeholders})`).run(...oldIds);
+      db.prepare(`DELETE FROM runs WHERE id IN (${placeholders})`).run(...oldIds);
+    })();
+    // 清理内存缓存
+    for (const id of oldIds) nextLineIndexCache.delete(id);
   }
 
   function cleanupExpiredRuns() {

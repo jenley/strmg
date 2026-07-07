@@ -8,7 +8,7 @@
   <title>strmg</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap">
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Atkinson+Hyperlegible:wght@400;700&display=swap">
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
@@ -51,27 +51,34 @@
       </header>
 
       <div id="content">
-        <div id="view-tasks" class="view"></div>
-        <div id="view-task-edit" class="view" style="display:none"></div>
-        <div id="view-runs" class="view" style="display:none"></div>
-        <div id="view-run-detail" class="view" style="display:none"></div>
-        <div id="view-settings" class="view" style="display:none"></div>
+        <div id="view-tasks" class="view" role="tabpanel" aria-labelledby="tab-tasks"></div>
+        <div id="view-task-edit" class="view" role="tabpanel" style="display:none"></div>
+        <div id="view-runs" class="view" role="tabpanel" aria-labelledby="tab-runs" style="display:none"></div>
+        <div id="view-run-detail" class="view" role="tabpanel" style="display:none"></div>
+        <div id="view-logs" class="view" role="tabpanel" aria-labelledby="tab-logs" style="display:none"></div>
+        <div id="view-settings" class="view" role="tabpanel" aria-labelledby="tab-settings" style="display:none"></div>
       </div>
 
       <nav id="tabbar" role="tablist">
-        <button class="tab active" role="tab" aria-selected="true" data-view="tasks">
+        <button id="tab-tasks" class="tab active" role="tab" aria-selected="true" aria-controls="view-tasks" data-view="tasks">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/>
           </svg>
           <span class="tab-label">任务</span>
         </button>
-        <button class="tab" role="tab" aria-selected="false" data-view="runs">
+        <button id="tab-runs" class="tab" role="tab" aria-selected="false" aria-controls="view-runs" data-view="runs">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="10"/><polyline points="12 6 12 12 16 14"/>
           </svg>
           <span class="tab-label">运行</span>
         </button>
-        <button class="tab" role="tab" aria-selected="false" data-view="settings">
+        <button id="tab-logs" class="tab" role="tab" aria-selected="false" aria-controls="view-logs" data-view="logs">
+          <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M14 2H6a2 2 0 00-2 2v16a2 2 0 002 2h12a2 2 0 002-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="16" y1="13" x2="8" y2="13"/><line x1="16" y1="17" x2="8" y2="17"/><polyline points="10 9 9 9 8 9"/>
+          </svg>
+          <span class="tab-label">日志</span>
+        </button>
+        <button id="tab-settings" class="tab" role="tab" aria-selected="false" aria-controls="view-settings" data-view="settings">
           <svg class="tab-icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 00.33 1.82l.06.06a2 2 0 010 2.83 2 2 0 01-2.83 0l-.06-.06a1.65 1.65 0 00-1.82-.33 1.65 1.65 0 00-1 1.51V21a2 2 0 01-2 2 2 2 0 01-2-2v-.09A1.65 1.65 0 009 19.4a1.65 1.65 0 00-1.82.33l-.06.06a2 2 0 01-2.83 0 2 2 0 010-2.83l.06-.06A1.65 1.65 0 004.68 15a1.65 1.65 0 00-1.51-1H3a2 2 0 01-2-2 2 2 0 012-2h.09A1.65 1.65 0 004.6 9a1.65 1.65 0 00-.33-1.82l-.06-.06a2 2 0 010-2.83 2 2 0 012.83 0l.06.06A1.65 1.65 0 009 4.68a1.65 1.65 0 001-1.51V3a2 2 0 012-2 2 2 0 012 2v.09a1.65 1.65 0 001 1.51 1.65 1.65 0 001.82-.33l.06-.06a2 2 0 012.83 0 2 2 0 010 2.83l-.06.06A1.65 1.65 0 0019.4 9a1.65 1.65 0 001.51 1H21a2 2 0 012 2 2 2 0 01-2 2h-.09a1.65 1.65 0 00-1.51 1z"/>
           </svg>
@@ -82,7 +89,7 @@
 
     <!-- 确认对话框 -->
     <div id="confirm-overlay" class="overlay" style="display:none">
-      <div class="dialog">
+      <div class="dialog" role="dialog" aria-modal="true" aria-labelledby="confirm-message">
         <p id="confirm-message"></p>
         <div class="dialog-actions">
           <button class="btn btn-ghost" onclick="confirmResolve(false)">取消</button>
@@ -91,7 +98,7 @@
       </div>
     </div>
 
-    <div id="toast" class="toast"></div>
+    <div id="toast" class="toast" aria-live="polite" role="status"></div>
   </div>
   <script src="app.js"></script>
 </body>

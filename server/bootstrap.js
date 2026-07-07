@@ -1,6 +1,7 @@
 import express from 'express';
 import cors from 'cors';
 import http from 'node:http';
+import path from 'node:path';
 import multer from 'multer';
 import { createAuthContext } from './auth.js';
 import { createAppConfigManager } from './config.js';
@@ -139,10 +140,11 @@ export function createServer(projectRoot) {
   if (!getSetting('session_token_hash')) setSetting('session_token_hash', '');
 
   // 挂载路由
+  const logDir = path.join(projectRoot, 'data', 'logs');
   mountApiRoutes(app, {
     activeRuns, auth, appConfig, defaultAdminUsername: DEFAULT_ADMIN_USERNAME,
     formatError, taskStore, runStore, taskRunner, fileWatcher, fileManager, upload, backupService,
-    getSetting,
+    getSetting, logDir,
   });
 
   // 静态文件

@@ -46,17 +46,25 @@ function connectFileChangeWS() {
   wsConnection = ws;
 }
 
+let fileChangeRefreshTimer = null;
+
 function handleFileChange(taskId, change) {
   const time = new Date().toLocaleTimeString('zh-CN');
-  fileChangeLog.unshift({ taskId, ...change, time });
-  if (fileChangeLog.length > 50) fileChangeLog.pop();
+  fileChangeLog.push({ taskId, ...change, time });
+  if (fileChangeLog.length > 50) fileChangeLog.shift();
 
   // 显示 toast
   toast(change.message);
 
-  // 如果在任务列表页，刷新列表
+  // 防抖: 批量文件变更时合并为一次视图刷新 (800ms)
+  markViewDirty('tasks');
   if (currentView === 'tasks') {
-    loadTasksView();
+    clearTimeout(fileChangeRefreshTimer);
+    fileChangeRefreshTimer = setTimeout(() => {
+      fileChangeRefreshTimer = null;
+      viewDirty.tasks = false;
+      loadTasksView();
+    }, 800);
   }
 }
 
@@ -88,26 +96,54 @@ function toast(msg) {
 
 // ===== Confirm =====
 let confirmResolveFn = null;
+let confirmTriggerEl = null;
+
 function confirm(msg, okText = '确认', okClass = 'btn-danger') {
   return new Promise(resolve => {
     // 如果已有待处理的 confirm, 先拒绝它
     if (confirmResolveFn) confirmResolveFn(false);
+    confirmTriggerEl = document.activeElement;
     document.getElementById('confirm-message').textContent = msg;
     const okBtn = document.getElementById('confirm-ok');
     okBtn.textContent = okText;
     okBtn.className = `btn ${okClass}`;
     document.getElementById('confirm-overlay').style.display = '';
     confirmResolveFn = resolve;
+    // 焦点陷阱: 将焦点移到确认按钮
+    okBtn.focus();
+
+    // 键盘事件: Esc 关闭, Tab 循环
+    document.getElementById('confirm-overlay').addEventListener('keydown', confirmKeydown);
   });
 }
+
+function confirmKeydown(e) {
+  if (e.key === 'Escape') {
+    e.preventDefault();
+    confirmResolve(false);
+    return;
+  }
+  if (e.key === 'Tab') {
+    const btns = document.querySelectorAll('#confirm-overlay .btn');
+    const first = btns[0], last = btns[btns.length - 1];
+    if (e.shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
+    else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+  }
+}
+
 function confirmResolve(val) {
   document.getElementById('confirm-overlay').style.display = 'none';
+  document.getElementById('confirm-overlay').removeEventListener('keydown', confirmKeydown);
   confirmResolveFn?.(val);
   confirmResolveFn = null;
+  // 返回焦点到触发元素
+  if (confirmTriggerEl) { confirmTriggerEl.focus(); confirmTriggerEl = null; }
 }
 
 // ===== Utils =====
-function esc(s) { const d = document.createElement('div'); d.textContent = s || ''; return d.innerHTML; }
+function esc(s) {
+  return String(s || '').replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;');
+}
 function escJs(s) { return String(s || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'").replace(/\n/g, '\\n').replace(/\r/g, '\\r'); }
 function formatTime(iso) { return iso ? new Date(iso).toLocaleString('zh-CN') : '—'; }
 function formatSize(bytes) {
@@ -118,10 +154,10 @@ function formatSize(bytes) {
 }
 
 const ICONS = {
-  plus: '<svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
-  check: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
-  x: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
-  spinner: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>',
+  plus: '<svg aria-hidden="true" width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>',
+  check: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><polyline points="20 6 9 17 4 12"/></svg>',
+  x: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>',
+  spinner: '<svg aria-hidden="true" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round"><path d="M12 2v4M12 18v4M4.93 4.93l2.83 2.83M16.24 16.24l2.83 2.83M2 12h4M18 12h4M4.93 19.07l2.83-2.83M16.24 7.76l2.83-2.83"/></svg>',
 };
 
 function statusIcon(status) {
@@ -157,9 +193,14 @@ function showSetupForm() {
   document.getElementById('setup-form').style.display = '';
 }
 
-function showMain() {
+async function showMain() {
   document.getElementById('login-page').style.display = 'none';
   document.getElementById('main-page').style.display = 'flex';
+  // 启动时加载一次配置，缓存到内存
+  try {
+    const config = await api('/api/config');
+    runsMaxHistory = config.maxRunHistory || 20;
+  } catch {}
   navigateTo('tasks');
   connectFileChangeWS();
 }
@@ -188,9 +229,9 @@ document.getElementById('setup-form').addEventListener('submit', async (e) => {
 });
 
 // ===== Navigation =====
-const MAIN_VIEWS = ['tasks', 'runs', 'settings'];
+const MAIN_VIEWS = ['tasks', 'runs', 'logs', 'settings'];
 const VIEW_TITLES = {
-  tasks: '任务管理', runs: '运行记录',
+  tasks: '任务管理', runs: '运行记录', logs: '容器日志',
   settings: '系统设置',
   'task-edit': '编辑任务', 'run-detail': '运行详情',
 };
@@ -210,11 +251,14 @@ function goBack() {
   if (prev) switchView(prev);
 }
 
+// 预缓存所有视图元素，避免每次 switchView 都 querySelectorAll
+const VIEW_ELEMENTS = document.querySelectorAll('.view');
+
 function switchView(view) {
   currentView = view;
-  document.querySelectorAll('.view').forEach(v => v.style.display = 'none');
+  VIEW_ELEMENTS.forEach(v => { v.style.display = 'none'; v.setAttribute('aria-hidden', 'true'); });
   const viewEl = document.getElementById(`view-${view}`);
-  if (viewEl) viewEl.style.display = '';
+  if (viewEl) { viewEl.style.display = ''; viewEl.setAttribute('aria-hidden', 'false'); }
 
   document.getElementById('topbar-title').textContent = VIEW_TITLES[view] || '';
   const backBtn = document.getElementById('topbar-back');
@@ -227,7 +271,14 @@ function switchView(view) {
     const isActive = t.dataset.view === tabView;
     t.classList.toggle('active', isActive);
     t.setAttribute('aria-selected', isActive);
+    t.setAttribute('tabindex', isActive ? '0' : '-1');
   });
+
+  // 将焦点移到新面板，让键盘用户可以直接操作内容
+  if (viewEl && MAIN_VIEWS.includes(view)) {
+    viewEl.setAttribute('tabindex', '-1');
+    viewEl.focus({ preventScroll: true });
+  }
 
   loadView(view);
 }
@@ -236,11 +287,27 @@ document.querySelectorAll('.tab').forEach(tab => {
   tab.addEventListener('click', () => navigateTo(tab.dataset.view));
 });
 
+// 标签数据缓存: 记录已加载的视图，避免重复请求
+const viewLoaded = { tasks: false, runs: false, logs: false, settings: false };
+const viewDirty = { tasks: true, runs: true, logs: true, settings: true };
+
+function markViewDirty(view) {
+  if (view) viewDirty[view] = true;
+}
+
 async function loadView(view) {
-  switch (view) {
-    case 'tasks': return loadTasksView();
-    case 'runs': return loadRunsView();
-    case 'settings': return loadSettingsView();
+  // 设置页每次都刷新 (需要最新配置)
+  if (view === 'settings') return loadSettingsView();
+
+  // 其他页: 首次访问或数据已过期才加载
+  if (!viewLoaded[view] || viewDirty[view]) {
+    viewLoaded[view] = true;
+    viewDirty[view] = false;
+    switch (view) {
+      case 'tasks': return loadTasksView();
+      case 'runs': return loadRunsView();
+      case 'logs': return loadLogsView();
+    }
   }
 }
 
@@ -250,6 +317,7 @@ let tasksCache = [];
 async function loadTasksView() {
   const actionBtn = document.getElementById('topbar-action');
   actionBtn.innerHTML = ICONS.plus;
+  actionBtn.setAttribute('aria-label', '新建任务');
   actionBtn.style.display = '';
   actionBtn.onclick = () => openTaskEdit(null);
 
@@ -276,9 +344,9 @@ async function loadTasksView() {
         <span>${t.strmFormat}</span>
       </div>
       <div class="task-card-actions" onclick="event.stopPropagation()">
-        <button class="btn btn-ghost btn-sm" onclick="triggerTask('${t.id}')">执行</button>
-        <button class="btn btn-ghost btn-sm" onclick="openTaskEdit('${t.id}')">编辑</button>
-        <button class="btn btn-ghost btn-sm btn-text-danger" onclick="deleteTask('${t.id}')">删除</button>
+        <button class="btn btn-ghost btn-sm" aria-label="执行任务 ${esc(t.name)}" onclick="triggerTask('${t.id}')">执行</button>
+        <button class="btn btn-ghost btn-sm" aria-label="编辑任务 ${esc(t.name)}" onclick="openTaskEdit('${t.id}')">编辑</button>
+        <button class="btn btn-ghost btn-sm btn-text-danger" aria-label="删除任务 ${esc(t.name)}" onclick="deleteTask('${t.id}')">删除</button>
       </div>
     </button>
   `).join('');
@@ -288,6 +356,7 @@ async function triggerTask(id) {
   try {
     await api(`/api/tasks/${id}/trigger`, { method: 'POST' });
     toast('任务已触发');
+    markViewDirty('runs');
     navigateTo('runs');
   } catch (err) { toast(err.message); }
 }
@@ -297,6 +366,7 @@ async function deleteTask(id) {
   try {
     await api(`/api/tasks/${id}`, { method: 'DELETE' });
     toast('已删除');
+    markViewDirty('tasks');
     loadTasksView();
   } catch (err) { toast(err.message); }
 }
@@ -311,11 +381,14 @@ const CRON_PRESETS = [
   { label: '自定义 Cron...', value: '__custom__' },
 ];
 
+// 预计算 cron → label 的 Map，避免每次线性搜索
+const CRON_LABEL_MAP = new Map(
+  CRON_PRESETS.filter(p => p.value !== '__custom__').map(p => [p.value, p.label])
+);
+
 function cronToLabel(cron) {
   if (!cron) return '仅手动';
-  const preset = CRON_PRESETS.find(p => p.value === cron && p.value !== '__custom__');
-  if (preset) return preset.label;
-  return cron;
+  return CRON_LABEL_MAP.get(cron) || cron;
 }
 
 const EXT_PRESETS = [
@@ -631,8 +704,8 @@ async function saveTask(editId) {
     if (editId) await api(`/api/tasks/${editId}`, { method: 'PUT', body });
     else await api('/api/tasks', { method: 'POST', body });
     toast(editId ? '已保存' : '已创建');
+    markViewDirty('tasks');
     goBack();
-    loadTasksView();
   } catch (err) { toast(err.message); } finally { savingTask = false; }
 }
 
@@ -640,6 +713,7 @@ async function saveTask(editId) {
 let runsCache = [];
 let runsTotal = 0;
 let runsLoaded = 0;
+let runsMaxHistory = 20;
 const RUNS_PAGE_SIZE = 20;
 
 async function loadRunsView() {
@@ -667,12 +741,20 @@ function renderRunsList(hasMore) {
   const container = document.getElementById('view-runs');
   const hasRuns = runsTotal > 0;
 
-  // 清空按钮
+  // 清空按钮 + 保留条数设置
   let headerHtml = '';
   if (hasRuns) {
+    const historyOptions = MAX_HISTORY_OPTIONS.map(o =>
+      `<option value="${o.value}" ${runsMaxHistory === o.value ? 'selected' : ''}>${o.label}</option>`).join('');
     headerHtml = `
-      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;gap:8px;flex-wrap:wrap">
         <span class="text-3 text-sm">共 ${runsTotal} 条</span>
+        <div style="display:flex;align-items:center;gap:6px">
+          <span class="text-3 text-sm">保留最近</span>
+          <select class="settings-value-select" style="font-size:12px;padding:2px 4px" onchange="changeMaxHistory(+this.value)">
+            ${historyOptions}
+          </select>
+        </div>
         <button class="btn btn-ghost btn-sm btn-text-danger" onclick="clearAllRuns()">清空全部</button>
       </div>`;
   }
@@ -680,7 +762,7 @@ function renderRunsList(hasMore) {
   // 文件变更日志 (仅首页显示)
   let changeLogHtml = '';
   if (fileChangeLog.length > 0 && runsLoaded <= RUNS_PAGE_SIZE) {
-    const recent = fileChangeLog.slice(0, 10);
+    const recent = fileChangeLog.slice(-10).reverse();
     changeLogHtml = `
       <div class="card change-log-card">
         <div class="change-log-title">最近文件变更</div>
@@ -730,7 +812,7 @@ async function openRunDetail(id) {
     <div class="detail-section">
       <div style="display:flex;align-items:center;gap:8px;margin-bottom:4px">
         ${statusIcon(run.status)}
-        <span style="font-size:16px;font-weight:600">${esc(run.taskName)}</span>
+        <span style="font-size:16px;font-weight:700">${esc(run.taskName)}</span>
       </div>
       <div class="text-3 text-sm">${run.triggerType === 'manual' ? '手动触发' : '定时触发'}</div>
       <div class="text-3 text-sm">${formatTime(run.startedAt)} → ${formatTime(run.completedAt)}</div>
@@ -773,6 +855,7 @@ async function deleteRun(id) {
   try {
     await api(`/api/runs/${id}`, { method: 'DELETE' });
     toast('已删除');
+    markViewDirty('runs');
     goBack();
     loadRunsView();
   } catch (err) { toast(err.message); }
@@ -784,8 +867,95 @@ async function clearAllRuns() {
     const result = await api('/api/runs/clear', { method: 'POST' });
     toast(`已清空 ${result.deletedCount} 条记录`);
     runsCache = []; runsLoaded = 0; runsTotal = 0;
+    viewDirty.runs = false;
     loadRunsView();
   } catch (err) { toast(err.message); }
+}
+
+async function changeMaxHistory(value) {
+  try {
+    const config = await api('/api/config');
+    await api('/api/config', { method: 'PUT', body: { ...config, maxRunHistory: value } });
+    runsMaxHistory = value;
+    toast(`已设置保留最近 ${value} 条`);
+  } catch (err) { toast(err.message); }
+}
+
+// ===== Container Logs =====
+let logDates = [];
+let logDate = '';
+let logLines = 500;
+let logLevel = '';
+
+async function loadLogsView() {
+  document.getElementById('topbar-action').style.display = 'none';
+  try {
+    logDates = await api('/api/container/logs/dates');
+    if (logDates.length && !logDate) logDate = logDates[0];
+  } catch { logDates = []; }
+  await loadLogContent();
+}
+
+async function loadLogContent() {
+  const container = document.getElementById('view-logs');
+  if (!logDate) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-icon">○</div>
+        <div class="empty-state-text">暂无日志文件</div>
+      </div>`;
+    return;
+  }
+
+  container.innerHTML = '<div class="loading"><div class="spinner"></div></div>';
+  try {
+    const data = await api(`/api/container/logs?date=${logDate}&lines=${logLines}&level=${logLevel}`);
+    const lines = data.lines || [];
+
+    const dateOptions = logDates.map(d =>
+      `<option value="${d}" ${d === logDate ? 'selected' : ''}>${d}</option>`).join('');
+
+    const lineOptions = [200, 500, 1000, 2000, 5000].map(n =>
+      `<option value="${n}" ${n === logLines ? 'selected' : ''}>${n} 行</option>`).join('');
+
+    const levelOptions = ['', 'error', 'warn', 'info'].map(l =>
+      `<option value="${l}" ${l === logLevel ? 'selected' : ''}>${l || '全部'}</option>`).join('');
+
+    container.innerHTML = `
+      <div class="card" style="margin-bottom:12px">
+        <div class="logs-controls">
+          <select id="log-date" class="settings-value-select" onchange="logDate=this.value;loadLogContent()">
+            ${dateOptions}
+          </select>
+          <select id="log-lines" class="settings-value-select" onchange="logLines=+this.value;loadLogContent()">
+            ${lineOptions}
+          </select>
+          <select id="log-level" class="settings-value-select" onchange="logLevel=this.value;loadLogContent()">
+            ${levelOptions}
+          </select>
+          <button class="btn btn-ghost btn-sm" onclick="loadLogContent()">刷新</button>
+        </div>
+      </div>
+      ${lines.length ? `
+        <div class="card">
+          <div class="log-area" style="max-height:60vh;overflow:auto;font-size:12px;line-height:1.6">
+            ${lines.map(l => esc(l)).join('\n')}
+          </div>
+        </div>
+        <div class="text-3 text-sm" style="text-align:center;margin-top:8px">
+          共 ${data.total} 条，显示最后 ${lines.length} 条
+        </div>
+      ` : `
+        <div class="empty-state">
+          <div class="empty-state-text">该日期无日志</div>
+        </div>
+      `}`;
+  } catch (err) {
+    container.innerHTML = `
+      <div class="empty-state">
+        <div class="empty-state-text">加载失败：${esc(err.message)}</div>
+      </div>`;
+  }
 }
 
 // ===== Settings =====
@@ -807,12 +977,11 @@ const RETENTION_OPTIONS = [
 ];
 
 const MAX_HISTORY_OPTIONS = [
+  { label: '5 条', value: 5 },
+  { label: '10 条', value: 10 },
+  { label: '20 条（推荐）', value: 20 },
+  { label: '50 条', value: 50 },
   { label: '100 条', value: 100 },
-  { label: '500 条（推荐）', value: 500 },
-  { label: '1000 条', value: 1000 },
-  { label: '5000 条', value: 5000 },
-  { label: '10000 条', value: 10000 },
-  { label: '50000 条', value: 50000 },
 ];
 
 async function loadSettingsView() {
@@ -919,6 +1088,7 @@ async function saveSettings() {
       logRetentionDays: retention, maxRunHistory: maxHistory,
       timezone,
     }});
+    runsMaxHistory = maxHistory;
     toast('已保存');
   } catch (err) { toast(err.message); }
 }

@@ -6,13 +6,14 @@ import { createFilesRouter } from './files.routes.js';
 import { createBackupRouter } from './backup.routes.js';
 import { createBrowseRouter } from './browse.routes.js';
 import { createPreviewRouter } from './preview.routes.js';
+import { createContainerRouter } from './container.routes.js';
 import { DEFAULT_DOWNLOAD_EXTENSIONS, DEFAULT_SUBTITLE_EXTENSIONS } from '../constants.js';
 
 export function mountApiRoutes(app, ctx) {
   const {
     activeRuns, auth, appConfig, defaultAdminUsername,
     formatError, taskStore, runStore, taskRunner, fileWatcher, fileManager, upload,
-    backupService, getSetting,
+    backupService, getSetting, logDir,
   } = ctx;
 
   app.get('/api/health', (_req, res) => {
@@ -50,6 +51,7 @@ export function mountApiRoutes(app, ctx) {
     loadRunsByTask: (id) => runStore.loadRunsByTask(id),
     startWatching: fileWatcher.startWatching,
     stopWatching: fileWatcher.stopWatching,
+    onTaskChange: fileManager.invalidateRootsCache,
   }));
 
   app.use('/api/runs', createRunsRouter({
@@ -86,5 +88,10 @@ export function mountApiRoutes(app, ctx) {
     requireAuth: auth.requireAuth,
     defaultDownloadExtensions: DEFAULT_DOWNLOAD_EXTENSIONS,
     defaultSubtitleExtensions: DEFAULT_SUBTITLE_EXTENSIONS,
+  }));
+
+  app.use('/api/container', createContainerRouter({
+    requireAuth: auth.requireAuth,
+    logDir,
   }));
 }

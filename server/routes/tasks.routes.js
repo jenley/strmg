@@ -1,7 +1,7 @@
 import { Router } from 'express';
 
 export function createTasksRouter(deps) {
-  const { requireAuth, loadTasks, getTaskById, normalizeTaskPayload, createTaskRecord, updateTaskRecord, removeTaskRecord, scheduleTask, stopScheduledTask, startTaskRun, loadRunsByTask, startWatching, stopWatching } = deps;
+  const { requireAuth, loadTasks, getTaskById, normalizeTaskPayload, createTaskRecord, updateTaskRecord, removeTaskRecord, scheduleTask, stopScheduledTask, startTaskRun, loadRunsByTask, startWatching, stopWatching, onTaskChange } = deps;
   const router = Router();
 
   router.get('/', requireAuth(), (_req, res) => {
@@ -16,6 +16,7 @@ export function createTasksRouter(deps) {
       const created = getTaskById(id);
       scheduleTask(created);
       if (created.watchEnabled && created.enabled) startWatching(created);
+      onTaskChange?.();
       res.status(201).json(created);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -32,6 +33,7 @@ export function createTasksRouter(deps) {
       const updated = getTaskById(req.params.id);
       scheduleTask(updated);
       if (updated.watchEnabled && updated.enabled) startWatching(updated);
+      onTaskChange?.();
       res.json(updated);
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
@@ -43,6 +45,7 @@ export function createTasksRouter(deps) {
       stopScheduledTask(existing.id);
       stopWatching(existing.id);
       removeTaskRecord(req.params.id);
+      onTaskChange?.();
       res.status(204).end();
     } catch (e) { res.status(500).json({ error: e.message }); }
   });
