@@ -1,0 +1,14 @@
+[server]
+port = 4200
+host = "0.0.0.0"
+
+[auth]
+admin_password = ""
+
+[database]
+path = "data/strmg.db"
+
+[logging]
+dir = "data/logs"
+retention_days = 30
+max_files = 7

@@ -6,6 +6,7 @@ const MAX_FILE_CHANGE_SUBSCRIBERS = 50;
 export function createRunEventHub({ getSetting, getRunById, hashValue, sanitizeText }) {
   const runSubscribers = new Map();
   const fileChangeSubscribers = new Set();
+  let totalRunSubCount = 0;  // 维护计数器，避免每次遍历
   const HEARTBEAT_INTERVAL = 30_000;
   let heartbeatTimer = null;
 
@@ -54,13 +55,12 @@ export function createRunEventHub({ getSetting, getRunById, hashValue, sanitizeT
           const runId = sanitizeText(payload.runId);
           if (!runId) return;
           unsub(client);
-          // 限制订阅数
-          let totalSubs = 0;
-          for (const subs of runSubscribers.values()) totalSubs += subs.size;
-          if (totalSubs >= MAX_SUBSCRIBERS) return;
+          // 限制订阅数 (使用计数器，O(1))
+          if (totalRunSubCount >= MAX_SUBSCRIBERS) return;
           client.runId = runId;
           if (!runSubscribers.has(runId)) runSubscribers.set(runId, new Set());
           runSubscribers.get(runId).add(client);
+          totalRunSubCount++;
           const run = getRunById(runId);
           if (run) sendJson(client.socket, { type: 'runSnapshot', run });
         } else if (payload?.type === 'subscribeFileChanges') {
@@ -79,7 +79,7 @@ export function createRunEventHub({ getSetting, getRunById, hashValue, sanitizeT
   function unsub(client) {
     if (client.runId) {
       const subs = runSubscribers.get(client.runId);
-      if (subs) { subs.delete(client); if (!subs.size) runSubscribers.delete(client.runId); }
+      if (subs) { subs.delete(client); totalRunSubCount--; if (!subs.size) runSubscribers.delete(client.runId); }
       client.runId = '';
     }
     if (client.fileChanges) {

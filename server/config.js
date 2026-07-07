@@ -17,7 +17,7 @@ export function createAppConfigManager(options) {
   function getConfiguredPort() { return clampInteger(getSetting('app_port') || envPort, 1, 65535); }
   function getLogCleanupEnabled() { return parseBoolean(getSetting('log_cleanup_enabled') ?? '1'); }
   function getLogRetentionDays() { return clampInteger(getSetting('log_retention_days') || defaultLogRetentionDays, 1, 3650); }
-  function getMaxRunHistory() { return clampInteger(getSetting('max_run_history') || defaultMaxRunHistory, 10, 100000); }
+  function getMaxRunHistory() { return clampInteger(getSetting('max_run_history') || defaultMaxRunHistory, 5, 100000); }
   function getConfiguredTimezone() { return normalizeTimezone(getSetting('timezone') || process.env.TZ) || defaultTimezone; }
 
   function getAppConfigPayload() {
@@ -40,7 +40,7 @@ export function createAppConfigManager(options) {
     const errors = [];
     if (!Number.isInteger(port) || port < 1 || port > 65535) errors.push('PORT 必须是 1-65535 的整数。');
     if (!Number.isInteger(logRetentionDays) || logRetentionDays < 1 || logRetentionDays > 3650) errors.push('日志保留天数必须是 1-3650。');
-    if (!Number.isInteger(maxRunHistory) || maxRunHistory < 10 || maxRunHistory > 100000) errors.push('最大记录数必须是 10-100000。');
+    if (!Number.isInteger(maxRunHistory) || maxRunHistory < 5 || maxRunHistory > 100000) errors.push('最大记录数必须是 5-100000。');
     if (!timezone || !isValidTimezone(timezone)) errors.push('时区无效。');
     return { errors, config: { port, logCleanupEnabled, logRetentionDays, maxRunHistory, timezone } };
   }
@@ -49,7 +49,7 @@ export function createAppConfigManager(options) {
     setSetting('app_port', String(clampInteger(config.port, 1, 65535)));
     setSetting('log_cleanup_enabled', config.logCleanupEnabled ? '1' : '0');
     setSetting('log_retention_days', String(clampInteger(config.logRetentionDays, 1, 3650)));
-    setSetting('max_run_history', String(clampInteger(config.maxRunHistory, 10, 100000)));
+    setSetting('max_run_history', String(clampInteger(config.maxRunHistory, 5, 100000)));
     setSetting('timezone', normalizeTimezone(config.timezone));
     process.env.TZ = getConfiguredTimezone();
     onApply?.();

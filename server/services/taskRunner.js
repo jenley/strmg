@@ -152,14 +152,14 @@ export function createTaskRunner(options) {
     let entries;
     try { entries = await fs.promises.readdir(dirPath, { withFileTypes: true }); } catch { return; }
 
+    const subdirs = [];
     for (const entry of entries) {
       if (!isSafePathPart(entry.name)) continue;
       const fullPath = path.join(dirPath, entry.name);
       const relDir = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
 
       if (entry.isDirectory()) {
-        await collectFiles({ task, dirPath: fullPath, relativeDir: relDir,
-          extensionSet, subtitleSet, sourceFileNames, filesToProcess });
+        subdirs.push({ fullPath, relDir });
       } else if (entry.isFile()) {
         const baseName = entry.name.replace(/\.[^.]+$/i, '');
         const isMedia = hasExtension(entry.name, extensionSet);
@@ -176,6 +176,14 @@ export function createTaskRunner(options) {
           });
         }
       }
+    }
+
+    // 并行递归所有子目录 (消除串行等待)
+    if (subdirs.length) {
+      await Promise.all(subdirs.map(({ fullPath, relDir }) =>
+        collectFiles({ task, dirPath: fullPath, relativeDir: relDir,
+          extensionSet, subtitleSet, sourceFileNames, filesToProcess })
+      ));
     }
   }
 
@@ -218,9 +226,12 @@ export function createTaskRunner(options) {
     // 字幕文件
     if (isSubtitle) {
       const targetPath = path.join(targetDir, fileName);
-      if (!task.overwriteExisting && await fileExists(targetPath)) {
-        progress.summary.skippedCount++;
-        return;
+      if (!task.overwriteExisting) {
+        try {
+          await fs.promises.stat(targetPath);
+          progress.summary.skippedCount++;
+          return;  // 已存在, 跳过
+        } catch {}  // ENOENT → 继续复制
       }
       await fs.promises.copyFile(filePath, targetPath);
       progress.summary.subtitleCount++;
@@ -235,18 +246,17 @@ export function createTaskRunner(options) {
     const strmPath = path.join(targetDir, strmName);
 
     // 增量检查: STRM 已存在且比源文件新 → 跳过
+    // 合并为 1-2 次 fs 调用: 先 stat(strmPath), 仅在需要比较时才 stat(filePath)
     if (!task.overwriteExisting) {
-      if (await fileExists(strmPath)) {
-        try {
-          const srcStat = await fs.promises.stat(filePath);
-          const strmStat = await fs.promises.stat(strmPath);
-          if (strmStat.mtimeMs >= srcStat.mtimeMs) {
-            progress.summary.skippedCount++;
-            return;  // STRM 比源文件新, 跳过
-          }
-        } catch {
-          // stat 失败则继续生成
+      try {
+        const strmStat = await fs.promises.stat(strmPath);
+        const srcStat = await fs.promises.stat(filePath);
+        if (strmStat.mtimeMs >= srcStat.mtimeMs) {
+          progress.summary.skippedCount++;
+          return;  // STRM 比源文件新, 跳过
         }
+      } catch {
+        // stat 失败(ENOENT) → 继续生成
       }
     }
 
@@ -275,33 +285,29 @@ export function createTaskRunner(options) {
   // ===== 孤立文件清理 =====
 
   async function cleanOrphanedFiles({ task, sourceFileNames, progress, extensionSet, subtitleSet }) {
-    const allExtensions = new Set([...extensionSet, ...subtitleSet, 'strm']);
     let deletedCount = 0;
 
+    // 返回值: 目录清理后是否为空 (避免额外 readdir)
     async function cleanDir(dirPath, relativeDir) {
       let entries;
-      try { entries = await fs.promises.readdir(dirPath, { withFileTypes: true }); } catch { return; }
+      try { entries = await fs.promises.readdir(dirPath, { withFileTypes: true }); } catch { return false; }
+
+      const subdirPromises = [];
+      let isEmpty = true;
 
       for (const entry of entries) {
-        if (!isSafePathPart(entry.name)) continue;
+        if (!isSafePathPart(entry.name)) { isEmpty = false; continue; }
         const fullPath = path.join(dirPath, entry.name);
         const relDir = relativeDir ? `${relativeDir}/${entry.name}` : entry.name;
 
         if (entry.isDirectory()) {
-          await cleanDir(fullPath, relDir);
-          try {
-            const remaining = await fs.promises.readdir(fullPath);
-            if (remaining.length === 0) {
-              await fs.promises.rmdir(fullPath);
-              progress.addDetail(`删除空目录 ${relDir}`);
-            }
-          } catch {}
+          subdirPromises.push({ fullPath, relDir });
           continue;
         }
 
-        if (!entry.isFile()) continue;
+        if (!entry.isFile()) { isEmpty = false; continue; }
         const ext = path.extname(entry.name).replace('.', '').toLowerCase();
-        if (ext !== 'strm' && !subtitleSet.has(ext)) continue;
+        if (ext !== 'strm' && !subtitleSet.has(ext)) { isEmpty = false; continue; }
 
         const baseName = entry.name.replace(/\.[^.]+$/i, '');
         const sourceKey = relativeDir ? `${relativeDir}/${baseName}` : baseName;
@@ -312,10 +318,32 @@ export function createTaskRunner(options) {
             deletedCount++;
             progress.addDetail(`清理孤立 ${relDir}`);
           } catch (err) {
+            isEmpty = false;
             progress.addDetail(`清理失败 ${relDir}: ${err.message}`);
           }
+        } else {
+          isEmpty = false;
         }
       }
+
+      // 并行递归清理子目录
+      const subdirResults = await Promise.all(
+        subdirPromises.map(({ fullPath, relDir }) => cleanDir(fullPath, relDir))
+      );
+
+      // 删除空子目录 (无需额外 readdir)
+      for (let i = 0; i < subdirPromises.length; i++) {
+        if (subdirResults[i]) {
+          try {
+            await fs.promises.rmdir(subdirPromises[i].fullPath);
+            progress.addDetail(`删除空目录 ${subdirPromises[i].relDir}`);
+          } catch {}
+        } else {
+          isEmpty = false;
+        }
+      }
+
+      return isEmpty;
     }
 
     await cleanDir(task.targetPath, '');
@@ -372,18 +400,23 @@ export function createTaskRunner(options) {
     };
   }
 
+  // 缓存 Intl.DateTimeFormat 实例 (构造函数开销大，约 0.1-0.5ms)
+  let cachedFormatter = null;
+  let cachedTimezone = '';
+
   function formatLogTimestamp() {
-    const parts = new Intl.DateTimeFormat('zh-CN', {
-      timeZone: getConfiguredTimezone(), year: 'numeric', month: 'numeric', day: 'numeric',
-      hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
-    }).formatToParts(new Date());
+    const tz = getConfiguredTimezone();
+    if (tz !== cachedTimezone) {
+      cachedTimezone = tz;
+      cachedFormatter = new Intl.DateTimeFormat('zh-CN', {
+        timeZone: tz, year: 'numeric', month: 'numeric', day: 'numeric',
+        hour: '2-digit', minute: '2-digit', second: '2-digit', hour12: false,
+      });
+    }
+    const parts = cachedFormatter.formatToParts(new Date());
     const v = (type) => parts.find(p => p.type === type)?.value || '';
     return `${v('year')}.${v('month')}.${v('day')} ${v('hour')}:${v('minute')}:${v('second')}`;
   }
 
   return { scheduleTask, rescheduleTasks, stopScheduledTask, startTaskRun, stopAllScheduledTasks };
-}
-
-async function fileExists(p) {
-  try { await fs.promises.access(p); return true; } catch { return false; }
 }
