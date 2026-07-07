@@ -1,10 +1,2 @@
-node_modules/
 data/
-dist/
-*.sqlite
-.env
-
-
-# Added by cargo
-
 /target
