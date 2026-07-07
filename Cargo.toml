@@ -1,0 +1,15 @@
+[package]
+name = "strmg"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+tokio = { version = "1.44", features = ["full"] }
+rusqlite = { version = "0.31", features = ["bundled"] }
+clap = { version = "4.5", features = ["derive"] }
+serde = { version = "1", features = ["derive"] }
+toml = "0.8"
+sha2 = "0.10"
+rayon = "1.10"
+regex = "1"
+lazy_static = "1"
