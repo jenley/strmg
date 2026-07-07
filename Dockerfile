@@ -1,26 +1,16 @@
-# 阶段 1: 安装依赖
-FROM node:24-alpine AS deps
+FROM rust:1.82-bookworm AS builder
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN apk add --no-cache python3 make g++ && npm ci --production
+COPY Cargo.toml Cargo.lock ./
+COPY src/ src/
+RUN cargo build --release
 
-# 阶段 2: 运行 (仅复制必要文件)
-FROM node:24-alpine
-RUN apk add --no-cache tini
+FROM debian:bookworm-slim
+RUN apt-get update && apt-get install -y ca-certificates && rm -rf /var/lib/apt/lists/*
+COPY --from=builder /app/target/release/strmg /usr/local/bin/
+COPY public/ /app/public/
 WORKDIR /app
-
-COPY --from=deps /app/node_modules ./node_modules
-COPY server.js ./
-COPY server ./server
-COPY public ./public
-COPY package.json ./
-
-ENV NODE_ENV=production
-ENV PORT=4200
-ENV DATABASE_PATH=/app/data/database.sqlite
 EXPOSE 4200
 
 HEALTHCHECK --interval=30s --timeout=3s CMD wget -qO- http://localhost:4200/api/health || exit 1
 
-ENTRYPOINT ["/sbin/tini", "--"]
-CMD ["node", "server.js"]
+CMD ["strmg", "serve"]
