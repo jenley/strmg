@@ -35,6 +35,8 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 fn find_config() -> Option<&'static str> {
     if std::path::Path::new("config.toml").exists() {
         Some("config.toml")
+    } else if std::path::Path::new("data/config.toml").exists() {
+        Some("data/config.toml")
     } else {
         None
     }
