@@ -9,8 +9,6 @@ pub struct Config {
     pub auth: AuthConfig,
     #[serde(default)]
     pub database: DatabaseConfig,
-    #[serde(default)]
-    pub logging: LoggingConfig,
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -33,22 +31,9 @@ pub struct DatabaseConfig {
     pub path: String,
 }
 
-#[derive(Debug, Clone, Deserialize)]
-pub struct LoggingConfig {
-    #[serde(default = "default_log_dir")]
-    pub dir: String,
-    #[serde(default = "default_retention_days")]
-    pub retention_days: u32,
-    #[serde(default = "default_max_files")]
-    pub max_files: u32,
-}
-
 fn default_port() -> u16 { 4200 }
 fn default_host() -> String { "0.0.0.0".to_string() }
 fn default_db_path() -> String { "data/strmg.db".to_string() }
-fn default_log_dir() -> String { "data/logs".to_string() }
-fn default_retention_days() -> u32 { 30 }
-fn default_max_files() -> u32 { 7 }
 
 impl Default for ServerConfig {
     fn default() -> Self {
@@ -65,16 +50,6 @@ impl Default for AuthConfig {
 impl Default for DatabaseConfig {
     fn default() -> Self {
         Self { path: default_db_path() }
-    }
-}
-
-impl Default for LoggingConfig {
-    fn default() -> Self {
-        Self {
-            dir: default_log_dir(),
-            retention_days: default_retention_days(),
-            max_files: default_max_files(),
-        }
     }
 }
 

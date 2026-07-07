@@ -1,10 +1,8 @@
 use axum::{Router, Json, extract::{State, Query}, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::{Arc, Mutex};
-use rusqlite::Connection;
 
-pub type AppState = Arc<Mutex<Connection>>;
+use super::AppState;
 
 pub fn routes(state: AppState) -> Router {
     Router::new()
@@ -16,8 +14,6 @@ pub fn routes(state: AppState) -> Router {
 #[derive(Deserialize)]
 struct BrowseParams {
     #[serde(default)]
-    root_id: Option<String>,
-    #[serde(default)]
     directory: Option<String>,
 }
 
@@ -25,14 +21,29 @@ async fn browse_files(
     State(state): State<AppState>,
     Query(params): Query<BrowseParams>,
 ) -> Json<Value> {
-    // For V1: browse files from tasks' target directories
     let conn = state.lock().unwrap();
     let tasks = crate::db::tasks::list(&conn).unwrap_or_default();
 
     let mut entries = Vec::new();
     for task in &tasks {
         let dir = if let Some(ref d) = params.directory {
-            format!("{}/{}", task.target_path, d)
+            // Reject path traversal attempts
+            if d.contains("..") {
+                continue;
+            }
+            let candidate = format!("{}/{}", task.target_path, d);
+            // Canonicalize and verify it stays within target_path
+            match std::fs::canonicalize(&candidate) {
+                Ok(canon) => {
+                    let target_canon = std::fs::canonicalize(&task.target_path)
+                        .unwrap_or_else(|_| std::path::PathBuf::from(&task.target_path));
+                    if !canon.starts_with(&target_canon) {
+                        continue;
+                    }
+                    canon.to_string_lossy().to_string()
+                }
+                Err(_) => continue,
+            }
         } else {
             task.target_path.clone()
         };

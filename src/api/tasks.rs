@@ -1,13 +1,10 @@
 use axum::{Router, Json, extract::{Path, State}, http::StatusCode};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::{Arc, Mutex};
-use rusqlite::Connection;
 
+use super::AppState;
 use crate::db;
 use crate::models::NewTask;
-
-pub type AppState = Arc<Mutex<Connection>>;
 
 pub fn routes(state: AppState) -> Router {
     Router::new()
@@ -17,12 +14,10 @@ pub fn routes(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn list_tasks(State(state): State<AppState>) -> Json<Value> {
+async fn list_tasks(State(state): State<AppState>) -> Result<Json<Value>, StatusCode> {
     let conn = state.lock().unwrap();
-    match db::tasks::list(&conn) {
-        Ok(tasks) => Json(json!(tasks)),
-        Err(e) => Json(json!({ "error": e.to_string() })),
-    }
+    let tasks = db::tasks::list(&conn).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    Ok(Json(json!(tasks)))
 }
 
 async fn get_task(
@@ -33,7 +28,7 @@ async fn get_task(
     match db::tasks::get_by_id(&conn, id) {
         Ok(Some(task)) => Ok(Json(json!(task))),
         Ok(None) => Err(StatusCode::NOT_FOUND),
-        Err(e) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+        Err(_e) => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
 
@@ -68,9 +63,9 @@ struct CreateTaskBody {
 }
 
 fn default_concurrency() -> i64 { 5 }
-fn default_extensions() -> String { "mp4,mkv".into() }
+fn default_extensions() -> String { crate::models::DEFAULT_EXTENSIONS.into() }
 fn default_true() -> bool { true }
-fn default_format() -> String { "relative".into() }
+fn default_format() -> String { crate::models::DEFAULT_FORMAT.into() }
 
 async fn create_task(
     State(state): State<AppState>,
@@ -95,10 +90,12 @@ async fn create_task(
     };
     match db::tasks::insert(&conn, &new) {
         Ok(id) => {
-            let task = db::tasks::get_by_id(&conn, id).unwrap();
+            let task = db::tasks::get_by_id(&conn, id)
+                .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+                .ok_or(StatusCode::INTERNAL_SERVER_ERROR)?;
             Ok((StatusCode::CREATED, Json(json!(task))))
         }
-        Err(e) => Err(StatusCode::INTERNAL_SERVER_ERROR),
+        Err(_e) => Err(StatusCode::INTERNAL_SERVER_ERROR),
     }
 }
 
@@ -162,10 +159,10 @@ async fn update_task(
         detect_duplicates: body.detect_duplicates.unwrap_or(existing.detect_duplicates),
     };
 
-    // Update via delete + insert (simple for V1)
-    db::tasks::delete(&conn, id).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let new_id = db::tasks::insert(&conn, &updated).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    let task = db::tasks::get_by_id(&conn, new_id).unwrap();
+    db::tasks::update(&conn, id, &updated).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    let task = db::tasks::get_by_id(&conn, id)
+        .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?
+        .ok_or(StatusCode::NOT_FOUND)?;
     Ok(Json(json!(task)))
 }
 
@@ -223,7 +220,7 @@ async fn trigger_task(
             Ok(s) => {
                 let status = if s.failure > 0 { "error" } else { "success" };
                 let msg = format!("完成: 生成 {}, 字幕 {}, 跳过 {}, 失败 {}", s.processed, s.subtitle, s.skipped, s.failure);
-                let _ = db::runs::update(&c, &run_id_clone, db::runs::RunPatch {
+                if let Err(e) = db::runs::update(&c, &run_id_clone, db::runs::RunPatch {
                     status: Some(status.into()),
                     message: Some(msg),
                     completed_at: Some(db::chrono_now()),
@@ -231,16 +228,22 @@ async fn trigger_task(
                     subtitle_count: Some(s.subtitle as i64),
                     skipped_count: Some(s.skipped as i64),
                     failure_count: Some(s.failure as i64),
-                });
-                let _ = db::tasks::update_last_run(&c, task_clone.id, &db::chrono_now());
+                }) {
+                    eprintln!("运行记录更新失败: {}", e);
+                }
+                if let Err(e) = db::tasks::update_last_run(&c, task_clone.id, &db::chrono_now()) {
+                    eprintln!("最后运行时间更新失败: {}", e);
+                }
             }
             Err(e) => {
-                let _ = db::runs::update(&c, &run_id_clone, db::runs::RunPatch {
+                if let Err(e2) = db::runs::update(&c, &run_id_clone, db::runs::RunPatch {
                     status: Some("error".into()),
                     message: Some(format!("执行失败: {}", e)),
                     completed_at: Some(db::chrono_now()),
                     ..Default::default()
-                });
+                }) {
+                    eprintln!("运行记录更新失败: {}", e2);
+                }
             }
         }
     });

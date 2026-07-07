@@ -6,7 +6,7 @@ use rusqlite::{Connection, Result};
 
 pub fn init_db(path: &str) -> Result<Connection> {
     if let Some(parent) = std::path::Path::new(path).parent() {
-        let _ = std::fs::create_dir_all(parent);
+        std::fs::create_dir_all(parent).map_err(|e| rusqlite::Error::InvalidPath(e.to_string().into()))?;
     }
     let conn = Connection::open(path)?;
     conn.pragma_update(None, "journal_mode", "WAL")?;
@@ -21,17 +21,5 @@ pub fn run_migrations(conn: &Connection) -> Result<()> {
 }
 
 pub fn chrono_now() -> String {
-    use std::time::{SystemTime, UNIX_EPOCH};
-    let d = SystemTime::now().duration_since(UNIX_EPOCH).unwrap();
-    let secs = d.as_secs();
-    let days = secs / 86400;
-    let time_of_day = secs % 86400;
-    let h = time_of_day / 3600;
-    let m = (time_of_day % 3600) / 60;
-    let s = time_of_day % 60;
-    let y = 1970 + days / 365;
-    let remaining = days % 365;
-    let mo = remaining / 30 + 1;
-    let d = remaining % 30 + 1;
-    format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}Z", y, mo, d, h, m, s)
+    chrono::Utc::now().format("%Y-%m-%dT%H:%M:%SZ").to_string()
 }

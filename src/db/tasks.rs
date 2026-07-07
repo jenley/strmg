@@ -87,6 +87,25 @@ pub fn get_by_id(conn: &Connection, id: i64) -> Result<Option<Task>> {
     }
 }
 
+pub fn update(conn: &Connection, id: i64, task: &NewTask) -> Result<()> {
+    let now = super::chrono_now();
+    conn.execute(
+        "UPDATE tasks SET name = ?1, source_path = ?2, target_path = ?3, cron = ?4,
+         max_concurrency = ?5, download_extensions = ?6, download_subtitles = ?7,
+         overwrite_existing = ?8, enabled = ?9, strm_format = ?10, custom_url_prefix = ?11,
+         delete_orphaned = ?12, watch_enabled = ?13, detect_duplicates = ?14, updated_at = ?15
+         WHERE id = ?16",
+        params![
+            task.name, task.source_path, task.target_path, task.cron, task.max_concurrency,
+            task.download_extensions, task.download_subtitles as i32, task.overwrite_existing as i32,
+            task.enabled as i32, task.strm_format, task.custom_url_prefix,
+            task.delete_orphaned as i32, task.watch_enabled as i32, task.detect_duplicates as i32,
+            now, id,
+        ],
+    )?;
+    Ok(())
+}
+
 pub fn delete(conn: &Connection, id: i64) -> Result<()> {
     conn.execute("DELETE FROM tasks WHERE id = ?1", params![id])?;
     Ok(())

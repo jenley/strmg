@@ -1,6 +1,5 @@
 pub mod strm;
 pub mod walker;
-pub mod dedup;
 
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex, atomic::{AtomicU64, Ordering}};
@@ -43,20 +42,19 @@ pub async fn execute_task(
 
     let (tx, mut rx) = mpsc::channel::<walker::FileEntry>(256);
 
-    let task_clone = task.clone();
-    let ext_clone = extensions.clone();
-    let sub_clone = subtitles.clone();
-    let walker_handle = tokio::spawn(async move {
-        walker::walk_files(tx, &task_clone.source_path, &ext_clone, &sub_clone, task_clone.download_subtitles).await;
-    });
-
-    let conn_clone = conn.clone();
-    let task_id = task.id;
+    let source_path = task.source_path.clone();
     let target_path = task.target_path.clone();
     let strm_format = task.strm_format.clone();
     let custom_prefix = task.custom_url_prefix.clone();
     let overwrite = task.overwrite_existing;
     let include_subs = task.download_subtitles;
+
+    let task_clone = task.clone();
+    let walker_handle = tokio::spawn(async move {
+        walker::walk_files(tx, &task_clone.source_path, &extensions, &subtitles, task_clone.download_subtitles).await;
+    });
+
+    let conn_clone = conn.clone();
 
     while let Some(entry) = rx.recv().await {
         let target_dir = if entry.relative_dir.is_empty() {
@@ -68,7 +66,10 @@ pub async fn execute_task(
         {
             let mut cache = mkdir_cache.write().unwrap();
             if !cache.contains(&target_dir) {
-                let _ = std::fs::create_dir_all(&target_dir);
+                if let Err(e) = std::fs::create_dir_all(&target_dir) {
+                    log_progress(&conn_clone, run_id, &format!("目录创建失败 {}: {}", target_dir, e));
+                    continue;
+                }
                 cache.insert(target_dir.clone());
             }
         }
@@ -111,27 +112,7 @@ pub async fn execute_task(
             }
         }
 
-        let task_ref = Task {
-            id: task_id,
-            name: String::new(),
-            source_path: String::new(),
-            target_path: String::new(),
-            cron: String::new(),
-            max_concurrency: 0,
-            download_extensions: String::new(),
-            download_subtitles: false,
-            overwrite_existing: false,
-            enabled: true,
-            strm_format: strm_format.clone(),
-            custom_url_prefix: custom_prefix.clone(),
-            delete_orphaned: false,
-            watch_enabled: false,
-            detect_duplicates: false,
-            created_at: String::new(),
-            updated_at: String::new(),
-            last_run_at: None,
-        };
-        let content = strm::build_strm_content(&task_ref, &entry.file_path, &entry.relative_dir, &entry.file_name);
+        let content = strm::build_strm_content(&strm_format, &custom_prefix, &source_path, &entry.relative_dir, &entry.file_name);
 
         match std::fs::write(&strm_path, &content) {
             Ok(_) => {

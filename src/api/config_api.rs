@@ -1,10 +1,9 @@
-use axum::{Router, Json, extract::State};
+use axum::{Router, Json, extract::State, http::StatusCode};
 use serde::Deserialize;
 use serde_json::{json, Value};
-use std::sync::{Arc, Mutex};
 use rusqlite::Connection;
 
-pub type AppState = Arc<Mutex<Connection>>;
+use super::AppState;
 
 pub fn routes(state: AppState) -> Router {
     Router::new()
@@ -12,17 +11,12 @@ pub fn routes(state: AppState) -> Router {
         .with_state(state)
 }
 
-async fn get_config(State(state): State<AppState>) -> Json<Value> {
-    let conn = state.lock().unwrap();
-    let settings = load_settings_map(&conn);
-
+fn build_config_response(conn: &Connection) -> Json<Value> {
+    let settings = load_settings_map(conn);
     let timezone = settings.get("timezone").cloned().unwrap_or_else(|| "Asia/Shanghai".to_string());
-    let log_retention_days: i64 = settings.get("log_retention_days")
-        .and_then(|v| v.parse().ok()).unwrap_or(30);
-    let max_run_history: i64 = settings.get("max_run_history")
-        .and_then(|v| v.parse().ok()).unwrap_or(20);
-    let log_cleanup_enabled = settings.get("log_cleanup_enabled")
-        .map(|v| v == "true" || v == "1").unwrap_or(true);
+    let log_retention_days: i64 = settings.get("log_retention_days").and_then(|v| v.parse().ok()).unwrap_or(30);
+    let max_run_history: i64 = settings.get("max_run_history").and_then(|v| v.parse().ok()).unwrap_or(20);
+    let log_cleanup_enabled = settings.get("log_cleanup_enabled").map(|v| v == "true" || v == "1").unwrap_or(true);
 
     Json(json!({
         "timezone": timezone,
@@ -30,6 +24,11 @@ async fn get_config(State(state): State<AppState>) -> Json<Value> {
         "maxRunHistory": max_run_history,
         "logCleanupEnabled": log_cleanup_enabled,
     }))
+}
+
+async fn get_config(State(state): State<AppState>) -> Json<Value> {
+    let conn = state.lock().unwrap();
+    build_config_response(&conn)
 }
 
 #[derive(Deserialize)]
@@ -48,49 +47,45 @@ struct ConfigUpdate {
 async fn update_config(
     State(state): State<AppState>,
     Json(body): Json<ConfigUpdate>,
-) -> Json<Value> {
+) -> Result<Json<Value>, StatusCode> {
     let conn = state.lock().unwrap();
 
     if let Some(tz) = body.timezone {
-        set_setting(&conn, "timezone", &tz);
+        set_setting(&conn, "timezone", &tz).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     }
     if let Some(days) = body.log_retention_days {
-        set_setting(&conn, "log_retention_days", &days.to_string());
+        set_setting(&conn, "log_retention_days", &days.to_string()).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     }
     if let Some(max) = body.max_run_history {
-        set_setting(&conn, "max_run_history", &max.to_string());
+        set_setting(&conn, "max_run_history", &max.to_string()).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     }
     if let Some(enabled) = body.log_cleanup_enabled {
-        set_setting(&conn, "log_cleanup_enabled", if enabled { "true" } else { "false" });
+        set_setting(&conn, "log_cleanup_enabled", if enabled { "true" } else { "false" }).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     }
 
-    let settings = load_settings_map(&conn);
-    let timezone = settings.get("timezone").cloned().unwrap_or_else(|| "Asia/Shanghai".to_string());
-    let log_retention_days: i64 = settings.get("log_retention_days").and_then(|v| v.parse().ok()).unwrap_or(30);
-    let max_run_history: i64 = settings.get("max_run_history").and_then(|v| v.parse().ok()).unwrap_or(20);
-    let log_cleanup_enabled = settings.get("log_cleanup_enabled").map(|v| v == "true" || v == "1").unwrap_or(true);
-
-    Json(json!({
-        "timezone": timezone,
-        "logRetentionDays": log_retention_days,
-        "maxRunHistory": max_run_history,
-        "logCleanupEnabled": log_cleanup_enabled,
-    }))
+    Ok(build_config_response(&conn))
 }
 
-fn set_setting(conn: &Connection, key: &str, value: &str) {
-    let _ = conn.execute(
+fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<(), rusqlite::Error> {
+    conn.execute(
         "INSERT INTO settings (key, value) VALUES (?1, ?2) ON CONFLICT(key) DO UPDATE SET value = ?2",
         [key, value],
-    );
+    )?;
+    Ok(())
 }
 
 fn load_settings_map(conn: &Connection) -> std::collections::HashMap<String, String> {
     let mut map = std::collections::HashMap::new();
-    let mut stmt = conn.prepare("SELECT key, value FROM settings").unwrap();
-    let rows = stmt.query_map([], |row| {
+    let mut stmt = match conn.prepare("SELECT key, value FROM settings") {
+        Ok(s) => s,
+        Err(_) => return map,
+    };
+    let rows = match stmt.query_map([], |row| {
         Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
-    }).unwrap();
+    }) {
+        Ok(r) => r,
+        Err(_) => return map,
+    };
     for row in rows.flatten() {
         map.insert(row.0, row.1);
     }

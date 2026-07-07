@@ -55,7 +55,6 @@ async fn cmd_serve(config_path: Option<String>) -> Result<(), Box<dyn std::error
     let conn = Arc::new(Mutex::new(conn));
     let hub = Arc::new(ws::WsHub::new());
 
-    // Ensure auth is set up (create default admin if none exists)
     {
         let c = conn.lock().unwrap();
         let has_password: bool = c.query_row(
@@ -65,37 +64,30 @@ async fn cmd_serve(config_path: Option<String>) -> Result<(), Box<dyn std::error
         ).unwrap_or(0) > 0;
 
         if !has_password && cfg.auth.admin_password.is_empty() {
-            // First run — set default password "admin"
             let hash = auth::hash_password("admin");
-            let _ = c.execute(
+            c.execute(
                 "INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_password_hash', ?1)",
                 [&hash],
-            );
+            )?;
             eprintln!("首次启动，默认密码: admin");
             eprintln!("请登录后修改密码。");
         } else if !has_password {
-            // Password from config
             let hash = auth::hash_password(&cfg.auth.admin_password);
-            let _ = c.execute(
+            c.execute(
                 "INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_password_hash', ?1)",
                 [&hash],
-            );
+            )?;
         }
     }
 
     let port = cfg.server.port;
     let host = cfg.server.host.clone();
 
-    // Build router
     let api_router = api::router(conn.clone());
-
-    // WebSocket route
-    let ws_state: api::ws::AppState = (conn.clone(), hub.clone());
     let ws_router = axum::Router::new()
         .route("/ws/runs", axum::routing::get(api::ws::ws_handler))
-        .with_state(ws_state);
+        .with_state(hub.clone());
 
-    // Static files: serve web/ if it exists, otherwise public/
     let web_dir = if std::path::Path::new("web").exists() { "web" } else { "public" };
     let static_service = tower_http::services::ServeDir::new(web_dir);
 
@@ -114,6 +106,50 @@ async fn cmd_serve(config_path: Option<String>) -> Result<(), Box<dyn std::error
     Ok(())
 }
 
+async fn execute_and_record(
+    conn: &Arc<Mutex<rusqlite::Connection>>,
+    task: &models::Task,
+    run_id: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let run = models::Run {
+        id: run_id.to_string(),
+        task_id: task.id,
+        task_name: task.name.clone(),
+        trigger_type: "manual".into(),
+        started_at: db::chrono_now(),
+        completed_at: None,
+        status: "running".into(),
+        message: "手动触发".into(),
+        processed_count: 0,
+        subtitle_count: 0,
+        skipped_count: 0,
+        failure_count: 0,
+    };
+    {
+        let c = conn.lock().unwrap();
+        db::runs::create(&c, &run)?;
+    }
+
+    let stats = runner::execute_task(conn.clone(), task, run_id)
+        .await.map_err(|e| -> Box<dyn std::error::Error> { e })?;
+    let c = conn.lock().unwrap();
+
+    let status = if stats.failure > 0 { "error" } else { "success" };
+    let msg = format!("完成: 生成 {}, 字幕 {}, 跳过 {}, 失败 {}",
+        stats.processed, stats.subtitle, stats.skipped, stats.failure);
+    db::runs::update(&c, run_id, db::runs::RunPatch {
+        status: Some(status.into()),
+        message: Some(msg),
+        completed_at: Some(db::chrono_now()),
+        processed_count: Some(stats.processed as i64),
+        subtitle_count: Some(stats.subtitle as i64),
+        skipped_count: Some(stats.skipped as i64),
+        failure_count: Some(stats.failure as i64),
+    })?;
+    db::tasks::update_last_run(&c, task.id, &db::chrono_now())?;
+    Ok(())
+}
+
 async fn cmd_run(
     task_id: Option<i64>,
     all: bool,
@@ -121,10 +157,6 @@ async fn cmd_run(
 ) -> Result<(), Box<dyn std::error::Error>> {
     let conn = open_db()?;
     let now = db::chrono_now();
-
-    if dry {
-        eprintln!("--dry 模式: 仅预览，不写文件");
-    }
 
     if all {
         let tasks = db::tasks::list(&conn)?;
@@ -136,45 +168,13 @@ async fn cmd_run(
         println!("执行 {} 个启用的任务...", enabled.len());
         let conn = Arc::new(Mutex::new(conn));
         for task in enabled {
-            println!("\n▶ 任务 {}: {}", task.id, task.name);
             let run_id = format!("{}-{}-cli", task.id, now);
-            let run = models::Run {
-                id: run_id.clone(),
-                task_id: task.id,
-                task_name: task.name.clone(),
-                trigger_type: "manual".into(),
-                started_at: now.clone(),
-                completed_at: None,
-                status: "running".into(),
-                message: "手动触发".into(),
-                processed_count: 0,
-                subtitle_count: 0,
-                skipped_count: 0,
-                failure_count: 0,
-            };
-            {
-                let c = conn.lock().unwrap();
-                db::runs::create(&c, &run)?;
+            println!("\n▶ 任务 {}: {}", task.id, task.name);
+            if dry {
+                println!("  [dry] 跳过执行");
+                continue;
             }
-
-            let stats = runner::execute_task(conn.clone(), &task, &run_id)
-                .await.map_err(|e| -> Box<dyn std::error::Error> { e })?;
-            let c = conn.lock().unwrap();
-
-            let status = if stats.failure > 0 { "error" } else { "success" };
-            let msg = format!("完成: 生成 {}, 字幕 {}, 跳过 {}, 失败 {}",
-                stats.processed, stats.subtitle, stats.skipped, stats.failure);
-            db::runs::update(&c, &run_id, db::runs::RunPatch {
-                status: Some(status.into()),
-                message: Some(msg.clone()),
-                completed_at: Some(db::chrono_now()),
-                processed_count: Some(stats.processed as i64),
-                subtitle_count: Some(stats.subtitle as i64),
-                skipped_count: Some(stats.skipped as i64),
-                failure_count: Some(stats.failure as i64),
-            })?;
-            db::tasks::update_last_run(&c, task.id, &db::chrono_now())?;
-            println!("  {}", msg);
+            execute_and_record(&conn, &task, &run_id).await?;
         }
     } else if let Some(id) = task_id {
         let task = db::tasks::get_by_id(&conn, id)?.ok_or("任务不存在")?;
@@ -182,41 +182,13 @@ async fn cmd_run(
             return Err("任务已禁用".into());
         }
         let run_id = format!("{}-{}-cli", task.id, now);
-        let run = models::Run {
-            id: run_id.clone(),
-            task_id: task.id,
-            task_name: task.name.clone(),
-            trigger_type: "manual".into(),
-            started_at: now.clone(),
-            completed_at: None,
-            status: "running".into(),
-            message: "手动触发".into(),
-            processed_count: 0,
-            subtitle_count: 0,
-            skipped_count: 0,
-            failure_count: 0,
-        };
-        db::runs::create(&conn, &run)?;
-
+        if dry {
+            println!("▶ 任务 {}: {}", task.id, task.name);
+            println!("  [dry] 跳过执行");
+            return Ok(());
+        }
         let conn = Arc::new(Mutex::new(conn));
-        let stats = runner::execute_task(conn.clone(), &task, &run_id)
-            .await.map_err(|e| -> Box<dyn std::error::Error> { e })?;
-        let c = conn.lock().unwrap();
-
-        let status = if stats.failure > 0 { "error" } else { "success" };
-        let msg = format!("完成: 生成 {}, 字幕 {}, 跳过 {}, 失败 {}",
-            stats.processed, stats.subtitle, stats.skipped, stats.failure);
-        db::runs::update(&c, &run_id, db::runs::RunPatch {
-            status: Some(status.into()),
-            message: Some(msg.clone()),
-            completed_at: Some(db::chrono_now()),
-            processed_count: Some(stats.processed as i64),
-            subtitle_count: Some(stats.subtitle as i64),
-            skipped_count: Some(stats.skipped as i64),
-            failure_count: Some(stats.failure as i64),
-        })?;
-        db::tasks::update_last_run(&c, task.id, &db::chrono_now())?;
-        println!("{}", msg);
+        execute_and_record(&conn, &task, &run_id).await?;
     } else {
         return Err("请指定 <task_id> 或使用 --all".into());
     }
