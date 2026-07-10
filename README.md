@@ -107,6 +107,69 @@ volumes:
   - /mnt/anime:/media/anime
 ```
 
+## Docker Compose 配置
+
+完整的 `docker-compose.yml` 配置说明：
+
+```yaml
+services:
+  strmg:
+    build: .                          # 从本地 Dockerfile 构建
+    image: strmg:latest               # 镜像名称
+    container_name: strmg             # 容器名称
+    restart: unless-stopped           # 重启策略：除非手动停止，否则自动重启
+    ports:
+      - "4200:4200"                   # 端口映射：宿主机端口:容器端口
+    volumes:
+      - ./data:/app/data              # 数据目录（必须）
+      - /path/to/media:/media         # 媒体目录（按需修改）
+      - /path/to/cloudnas:/cloudnas:rslave  # 云存储挂载（按需）
+    environment:
+      - TZ=Asia/Shanghai              # 时区设置
+    deploy:
+      resources:
+        limits:
+          memory: 256M                # 内存限制
+          cpus: '1.0'                 # CPU 限制
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"               # 单个日志文件最大 10MB
+        max-file: "3"                 # 最多保留 3 个日志文件
+```
+
+### 配置项说明
+
+| 配置项 | 说明 | 修改建议 |
+|--------|------|----------|
+| `build` | 从本地构建镜像 | 使用远程镜像时删除此行 |
+| `image` | 镜像名称 | 可改为你的镜像仓库地址 |
+| `container_name` | 容器名称 | 按需修改 |
+| `restart` | 重启策略 | `always` / `on-failure` / `unless-stopped` |
+| `ports` | 端口映射 | 修改左侧端口号改变访问端口 |
+| `volumes` | 目录挂载 | **必须修改为你的实际路径** |
+| `environment` | 环境变量 | 时区、语言等 |
+| `deploy.resources` | 资源限制 | 根据服务器配置调整 |
+| `logging` | 日志配置 | 日志文件大小和数量 |
+
+### 端口映射
+
+```yaml
+ports:
+  - "4200:4200"    # 宿主机端口:容器端口
+  - "8080:4200"    # 改为 8080 端口访问
+```
+
+### 资源限制
+
+```yaml
+deploy:
+  resources:
+    limits:
+      memory: 512M      # 内存限制（建议 256M-1G）
+      cpus: '2.0'       # CPU 限制（建议 1-2 核）
+```
+
 ## 配置说明
 
 | 配置项 | 说明 | 默认值 |
