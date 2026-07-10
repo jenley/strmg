@@ -2,14 +2,34 @@
 
 轻量级 STRM 文件生成器，专为自托管媒体服务器（Jellyfin/Emby）设计。
 
+## 项目特点
+
+- 🎯 **专注核心功能** - 只做 STRM 文件生成，简单高效
+- ⚡ **Rust + Axum** - 高性能异步后端，资源占用低
+- 📱 **移动端优先** - 专为手机浏览器优化的管理界面
+- 🐳 **Docker 一键部署** - 开箱即用，无需复杂配置
+- 💾 **SQLite 轻量存储** - 无需额外数据库服务
+- 🔒 **安全认证** - 内置密码认证和会话管理
+
 ## 功能特点
 
-- 🎬 从媒体库生成 STRM 文件
-- 🔒 基于 Web 的管理界面
-- 📱 移动端友好设计
-- 🐳 Docker 一键部署
-- ⚡ Rust + Axum 高性能后端
-- 💾 SQLite 数据库
+### 核心功能
+- **STRM 文件生成** - 从媒体目录自动生成 STRM 文件
+- **任务管理** - 支持 CRON 定时任务和手动触发
+- **文件监控** - 实时监控目录变化，自动触发任务
+- **运行记录** - 完整的任务执行历史和统计
+
+### 管理功能
+- **Web 管理界面** - 响应式设计，支持手机/平板/桌面
+- **目录浏览器** - 可视化选择媒体目录
+- **配置管理** - 在线修改配置，无需重启
+- **备份恢复** - 数据库备份和恢复功能
+
+### 集成功能
+- **CloudDrive2 Webhook** - 支持 CloudDrive2 实时同步通知
+- **WebSocket 实时推送** - 任务状态实时更新
+- **容器日志查看** - 在线查看 Docker 容器日志
+- **文件预览** - 预览媒体文件信息
 
 ## 快速开始
 
@@ -65,48 +85,6 @@ cargo build --release
 ./target/release/strmg serve
 ```
 
-## 目录挂载说明
-
-Docker 部署需要挂载以下目录：
-
-```yaml
-volumes:
-  # 数据目录（数据库、日志）
-  - ./data:/app/data
-
-  # 媒体文件目录（根据你的实际情况修改）
-  - /path/to/your/media:/media
-
-  # 云存储挂载目录（如果使用 CloudNAS 等）
-  - /path/to/cloudnas:/cloudnas:rslave
-```
-
-### 挂载示例
-
-**场景一：本地媒体库**
-```yaml
-volumes:
-  - ./data:/app/data
-  - /mnt/media:/media
-```
-
-**场景二：NAS + 云存储**
-```yaml
-volumes:
-  - ./data:/app/data
-  - /vol1/1000/MP-data:/MP-data
-  - /vol1/1000/CloudNAS:/CloudNAS:rslave
-```
-
-**场景三：多目录挂载**
-```yaml
-volumes:
-  - ./data:/app/data
-  - /mnt/movies:/media/movies
-  - /mnt/tv:/media/tv
-  - /mnt/anime:/media/anime
-```
-
 ## Docker Compose 配置
 
 完整的 `docker-compose.yml` 配置说明：
@@ -152,22 +130,46 @@ services:
 | `deploy.resources` | 资源限制 | 根据服务器配置调整 |
 | `logging` | 日志配置 | 日志文件大小和数量 |
 
-### 端口映射
+## 目录挂载说明
+
+Docker 部署需要挂载以下目录：
 
 ```yaml
-ports:
-  - "4200:4200"    # 宿主机端口:容器端口
-  - "8080:4200"    # 改为 8080 端口访问
+volumes:
+  # 数据目录（数据库、日志）
+  - ./data:/app/data
+
+  # 媒体文件目录（根据你的实际情况修改）
+  - /path/to/your/media:/media
+
+  # 云存储挂载目录（如果使用 CloudNAS 等）
+  - /path/to/cloudnas:/cloudnas:rslave
 ```
 
-### 资源限制
+### 挂载示例
 
+**场景一：本地媒体库**
 ```yaml
-deploy:
-  resources:
-    limits:
-      memory: 512M      # 内存限制（建议 256M-1G）
-      cpus: '2.0'       # CPU 限制（建议 1-2 核）
+volumes:
+  - ./data:/app/data
+  - /mnt/media:/media
+```
+
+**场景二：NAS + 云存储**
+```yaml
+volumes:
+  - ./data:/app/data
+  - /vol1/1000/MP-data:/MP-data
+  - /vol1/1000/CloudNAS:/CloudNAS:rslave
+```
+
+**场景三：多目录挂载**
+```yaml
+volumes:
+  - ./data:/app/data
+  - /mnt/movies:/media/movies
+  - /mnt/tv:/media/tv
+  - /mnt/anime:/media/anime
 ```
 
 ## 配置说明
@@ -182,7 +184,29 @@ deploy:
 | `logging.retention_days` | 日志保留天数 | 30 |
 | `logging.max_files` | 最大日志文件数 | 7 |
 
-## 常用命令
+## CLI 命令
+
+```bash
+# 启动 Web 服务
+strmg serve
+
+# 执行指定任务
+strmg run <task_id>
+
+# 执行所有启用的任务
+strmg run --all
+
+# 试运行（不实际执行）
+strmg run --all --dry
+
+# 列出所有任务
+strmg list
+
+# 显示版本
+strmg version
+```
+
+## 常用 Docker 命令
 
 ```bash
 # 启动服务
