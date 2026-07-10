@@ -934,6 +934,74 @@ body {
   color: var(--text);
 }
 
+.check-hint {
+  padding: 10px 14px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.hint-title {
+  font-weight: 600;
+  font-size: 12px;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+
+.hint-desc {
+  color: var(--text-2);
+  font-size: 12px;
+}
+
+.hint-code {
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  line-height: 1.6;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-all;
+  overflow-x: auto;
+}
+
+.hint-code code,
+.check-hint code {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  background: var(--bg);
+  padding: 1px 4px;
+  border-radius: 3px;
+}
+
+.hint-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 6px 0;
+  font-size: 12px;
+}
+
+.hint-label {
+  min-width: 50px;
+  color: var(--text-2);
+  font-weight: 500;
+}
+
+.hint-value {
+  font-family: var(--font-mono, monospace);
+  font-size: 11px;
+  background: var(--bg);
+  padding: 2px 6px;
+  border-radius: 3px;
+  word-break: break-all;
+  user-select: all;
+}
+
 /* ===== 工具 ===== */
 .sr-only {
   position: absolute;

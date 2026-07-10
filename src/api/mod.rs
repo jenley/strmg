@@ -7,6 +7,7 @@ pub mod tasks;
 pub mod runs;
 pub mod config_api;
 pub mod files;
+pub mod webhook;
 pub mod ws;
 
 use axum::Router;
@@ -17,6 +18,7 @@ use serde_json::json;
 use std::sync::{Arc, Mutex};
 use rusqlite::Connection;
 
+
 pub type AppState = Arc<Mutex<Connection>>;
 
 /// Paths exempt from authentication
@@ -24,6 +26,8 @@ const AUTH_EXEMPT: &[&str] = &[
     "/api/auth/login",
     "/api/auth/setup-required",
     "/api/auth/setup-password",
+    "/api/health",
+    "/api/webhook/clouddrive2",
 ];
 
 async fn auth_middleware(
@@ -34,7 +38,7 @@ async fn auth_middleware(
     let path = req.uri().path();
 
     // Skip auth for exempt paths
-    if AUTH_EXEMPT.iter().any(|&p| path == p) {
+    if AUTH_EXEMPT.contains(&path) {
         return next.run(req).await;
     }
 
@@ -66,19 +70,23 @@ async fn auth_middleware(
     next.run(req).await
 }
 
-pub fn router(state: AppState) -> Router {
-    Router::new()
+/// Build API router with auth middleware applied.
+pub fn router(state: AppState, hub: Arc<crate::ws::WsHub>, watcher: Arc<crate::watcher::WatchManager>) -> Router {
+    let api_routes = Router::new()
         .nest("/api/auth", auth::routes(state.clone()))
         .nest("/api/backup", backup::routes(state.clone()))
         .nest("/api/browse", browse::routes())
         .nest("/api/container", container_logs::routes(state.clone()))
         .nest("/api/preview", preview::routes())
-        .nest("/api/tasks", tasks::routes(state.clone()))
+        .nest("/api/tasks", tasks::routes(state.clone(), hub, watcher))
         .nest("/api/runs", runs::routes(state.clone()))
         .nest("/api/config", config_api::routes(state.clone()))
         .nest("/api/files", files::routes(state.clone()))
-        .route("/api/health", axum::routing::get(health))
-        .layer(middleware::from_fn_with_state(state, auth_middleware))
+        .nest("/api/webhook", webhook::routes(state.clone()))
+        .route("/api/health", axum::routing::get(health));
+
+    // Auth middleware only protects API routes, not WebSocket or static files
+    api_routes.layer(middleware::from_fn_with_state(state, auth_middleware))
 }
 
 async fn health() -> Json<serde_json::Value> {

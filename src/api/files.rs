@@ -71,9 +71,22 @@ struct ContentParams {
 }
 
 async fn read_content(
+    State(state): State<AppState>,
     Query(params): Query<ContentParams>,
 ) -> Result<Json<Value>, StatusCode> {
-    match std::fs::read_to_string(&params.path) {
+    // Validate path is within one of the task's target directories
+    let canonical = std::fs::canonicalize(&params.path).map_err(|_| StatusCode::NOT_FOUND)?;
+    let conn = state.lock().unwrap();
+    let tasks = crate::db::tasks::list(&conn).unwrap_or_default();
+    let allowed = tasks.iter().any(|t| {
+        std::fs::canonicalize(&t.target_path)
+            .ok()
+            .is_some_and(|target| canonical.starts_with(&target))
+    });
+    if !allowed {
+        return Err(StatusCode::FORBIDDEN);
+    }
+    match std::fs::read_to_string(&canonical) {
         Ok(content) => Ok(Json(json!({ "content": content }))),
         Err(_) => Err(StatusCode::NOT_FOUND),
     }

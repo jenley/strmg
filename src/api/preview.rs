@@ -38,6 +38,7 @@ async fn preview(Json(body): Json<PreviewBody>) -> Result<Json<Value>, StatusCod
     }
 
     let extensions = runner::build_extension_set(&body.extensions);
+    let subtitles = runner::build_extension_set("srt,ass,ssa,sub,idx");
     let mut files = Vec::new();
     let mut file_count = 0i64;
     let mut subtitle_count = 0i64;
@@ -50,7 +51,7 @@ async fn preview(Json(body): Json<PreviewBody>) -> Result<Json<Value>, StatusCod
             file_count = 1;
         }
     } else {
-        walk_preview(&canonical, "", &body, &extensions, &mut files, &mut file_count, &mut subtitle_count, 100);
+        walk_preview(&canonical, "", &body, &extensions, &subtitles, &mut files, &mut file_count, &mut subtitle_count, 100);
     }
 
     Ok(Json(json!({
@@ -61,11 +62,13 @@ async fn preview(Json(body): Json<PreviewBody>) -> Result<Json<Value>, StatusCod
     })))
 }
 
+#[allow(clippy::too_many_arguments)]
 fn walk_preview(
     dir: &std::path::Path,
     relative_dir: &str,
     body: &PreviewBody,
     extensions: &std::collections::HashSet<String>,
+    subtitles: &std::collections::HashSet<String>,
     files: &mut Vec<Value>,
     file_count: &mut i64,
     subtitle_count: &mut i64,
@@ -96,12 +99,14 @@ fn walk_preview(
         };
 
         if metadata.is_dir() {
-            walk_preview(&entry.path(), &rel_dir, body, extensions, files, file_count, subtitle_count, limit);
+            walk_preview(&entry.path(), &rel_dir, body, extensions, subtitles, files, file_count, subtitle_count, limit);
         } else if metadata.is_file() {
             if runner::has_extension(&name, extensions) {
                 let content = runner::strm::build_strm_content(&body.strm_format, &body.custom_url_prefix, &body.source_path, relative_dir, &name);
                 files.push(json!({ "name": name, "strmContent": content }));
                 *file_count += 1;
+            } else if runner::has_extension(&name, subtitles) {
+                *subtitle_count += 1;
             }
         }
     }

@@ -60,6 +60,7 @@ pub struct Run {
     pub subtitle_count: i64,
     pub skipped_count: i64,
     pub failure_count: i64,
+    pub duplicate_count: i64,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -68,6 +69,7 @@ pub struct RunStats {
     pub subtitle: u64,
     pub skipped: u64,
     pub failure: u64,
+    pub duplicate: u64,
 }
 
 impl Default for NewTask {

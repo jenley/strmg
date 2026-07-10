@@ -3,8 +3,11 @@ mod auth;
 mod cli;
 mod config;
 mod db;
+mod log;
 mod models;
 mod runner;
+mod scheduler;
+mod watcher;
 mod ws;
 
 use clap::Parser;
@@ -51,6 +54,10 @@ fn open_db() -> Result<rusqlite::Connection, Box<dyn std::error::Error>> {
 
 async fn cmd_serve(config_path: Option<String>) -> Result<(), Box<dyn std::error::Error>> {
     let cfg = config::load_config(config_path.as_deref().or(find_config()))?;
+
+    // Initialize file logging
+    log::init(&cfg.logging.dir);
+
     let conn = open_db()?;
     let conn = Arc::new(Mutex::new(conn));
     let hub = Arc::new(ws::WsHub::new());
@@ -63,14 +70,24 @@ async fn cmd_serve(config_path: Option<String>) -> Result<(), Box<dyn std::error
             |row| row.get::<_, i64>(0),
         ).unwrap_or(0) > 0;
 
+        // Initialize log settings from config
+        let _ = c.execute(
+            "INSERT INTO settings (key, value) VALUES ('log_dir', ?1) ON CONFLICT(key) DO NOTHING",
+            [&cfg.logging.dir],
+        );
+        let _ = c.execute(
+            "INSERT INTO settings (key, value) VALUES ('log_retention_days', ?1) ON CONFLICT(key) DO NOTHING",
+            [cfg.logging.retention_days.to_string()],
+        );
+
         if !has_password && cfg.auth.admin_password.is_empty() {
             let hash = auth::hash_password("admin");
             c.execute(
                 "INSERT OR REPLACE INTO settings (key, value) VALUES ('admin_password_hash', ?1)",
                 [&hash],
             )?;
-            eprintln!("首次启动，默认密码: admin");
-            eprintln!("请登录后修改密码。");
+            log::msg("首次启动，默认密码: admin");
+            log::msg("请登录后修改密码。");
         } else if !has_password {
             let hash = auth::hash_password(&cfg.auth.admin_password);
             c.execute(
@@ -83,10 +100,26 @@ async fn cmd_serve(config_path: Option<String>) -> Result<(), Box<dyn std::error
     let port = cfg.server.port;
     let host = cfg.server.host.clone();
 
-    let api_router = api::router(conn.clone());
+    // Clean up old logs on startup
+    {
+        let c = conn.lock().unwrap();
+        db::cleanup_old_logs(&c);
+    }
+
+    // Start cron scheduler in background
+    let scheduler_conn = conn.clone();
+    let scheduler_hub = hub.clone();
+    tokio::spawn(async move {
+        scheduler::run_scheduler(scheduler_conn, scheduler_hub).await;
+    });
+
+    // Start file system watchers
+    let watcher = watcher::WatchManager::new(conn.clone());
+
+    let api_router = api::router(conn.clone(), hub.clone(), watcher);
     let ws_router = axum::Router::new()
         .route("/ws/runs", axum::routing::get(api::ws::ws_handler))
-        .with_state(hub.clone());
+        .with_state((conn.clone(), hub.clone()));
 
     let web_dir = if std::path::Path::new("web").exists() { "web" } else { "public" };
     let static_service = tower_http::services::ServeDir::new(web_dir);
@@ -98,7 +131,7 @@ async fn cmd_serve(config_path: Option<String>) -> Result<(), Box<dyn std::error
         .layer(tower_http::cors::CorsLayer::permissive());
 
     let addr = format!("{}:{}", host, port);
-    eprintln!("strmg 服务启动于 http://{}", addr);
+    log::msg(&format!("strmg 服务启动于 http://{}", addr));
 
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     axum::serve(listener, app).await?;
@@ -110,6 +143,7 @@ async fn execute_and_record(
     conn: &Arc<Mutex<rusqlite::Connection>>,
     task: &models::Task,
     run_id: &str,
+    hub: Option<Arc<ws::WsHub>>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let run = models::Run {
         id: run_id.to_string(),
@@ -124,29 +158,48 @@ async fn execute_and_record(
         subtitle_count: 0,
         skipped_count: 0,
         failure_count: 0,
+        duplicate_count: 0,
     };
     {
         let c = conn.lock().unwrap();
         db::runs::create(&c, &run)?;
     }
 
-    let stats = runner::execute_task(conn.clone(), task, run_id)
-        .await.map_err(|e| -> Box<dyn std::error::Error> { e })?;
+    let stats = runner::execute_task(conn.clone(), task, run_id, hub).await;
     let c = conn.lock().unwrap();
 
-    let status = if stats.failure > 0 { "error" } else { "success" };
-    let msg = format!("完成: 生成 {}, 字幕 {}, 跳过 {}, 失败 {}",
-        stats.processed, stats.subtitle, stats.skipped, stats.failure);
-    db::runs::update(&c, run_id, db::runs::RunPatch {
-        status: Some(status.into()),
-        message: Some(msg),
-        completed_at: Some(db::chrono_now()),
-        processed_count: Some(stats.processed as i64),
-        subtitle_count: Some(stats.subtitle as i64),
-        skipped_count: Some(stats.skipped as i64),
-        failure_count: Some(stats.failure as i64),
-    })?;
-    db::tasks::update_last_run(&c, task.id, &db::chrono_now())?;
+    match stats {
+        Ok(s) => {
+            let status = if s.failure > 0 { "error" } else { "success" };
+            let dup_msg = if s.duplicate > 0 { format!(", 重复 {}", s.duplicate) } else { String::new() };
+            let msg = format!("完成: 生成 {}, 字幕 {}, 跳过 {}, 失败 {}{}",
+                s.processed, s.subtitle, s.skipped, s.failure, dup_msg);
+            db::runs::update(&c, run_id, db::runs::RunPatch {
+                status: Some(status.into()),
+                message: Some(msg),
+                completed_at: Some(db::chrono_now()),
+                processed_count: Some(s.processed as i64),
+                subtitle_count: Some(s.subtitle as i64),
+                skipped_count: Some(s.skipped as i64),
+                failure_count: Some(s.failure as i64),
+                duplicate_count: Some(s.duplicate as i64),
+            })?;
+            db::tasks::update_last_run(&c, task.id, &db::chrono_now())?;
+        }
+        Err(e) => {
+            db::runs::update(&c, run_id, db::runs::RunPatch {
+                status: Some("error".into()),
+                message: Some(format!("执行失败: {}", e)),
+                completed_at: Some(db::chrono_now()),
+                ..Default::default()
+            })?;
+        }
+    }
+
+    // Clean up old runs and logs regardless of success/failure
+    let max_history = db::get_max_run_history(&c);
+    let _ = db::runs::cleanup_old_runs(&c, max_history);
+    db::cleanup_old_logs(&c);
     Ok(())
 }
 
@@ -174,7 +227,7 @@ async fn cmd_run(
                 println!("  [dry] 跳过执行");
                 continue;
             }
-            execute_and_record(&conn, &task, &run_id).await?;
+            execute_and_record(&conn, &task, &run_id, None).await?;
         }
     } else if let Some(id) = task_id {
         let task = db::tasks::get_by_id(&conn, id)?.ok_or("任务不存在")?;
@@ -188,7 +241,7 @@ async fn cmd_run(
             return Ok(());
         }
         let conn = Arc::new(Mutex::new(conn));
-        execute_and_record(&conn, &task, &run_id).await?;
+        execute_and_record(&conn, &task, &run_id, None).await?;
     } else {
         return Err("请指定 <task_id> 或使用 --all".into());
     }

@@ -63,8 +63,6 @@ async fn login(
         return Err(StatusCode::UNAUTHORIZED);
     }
 
-    let must_change = stored_hash == auth::hash_password("admin");
-
     let token = auth::generate_token();
     let token_hash = auth::hash_token(&token);
     conn.execute(
@@ -72,7 +70,7 @@ async fn login(
         [&token_hash],
     ).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
 
-    Ok(Json(json!({ "token": token, "mustChangePassword": must_change })))
+    Ok(Json(json!({ "token": token })))
 }
 
 async fn me(
@@ -89,6 +87,7 @@ async fn me(
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct SetupPasswordBody {
     new_password: String,
 }
@@ -103,12 +102,17 @@ async fn setup_password(
 
     let conn = state.lock().unwrap();
 
-    let has_password: bool = conn.query_row(
-        "SELECT COUNT(*) FROM settings WHERE key = 'admin_password_hash'",
+    // Check if the current password is the default "admin" — allow overwrite
+    let stored_hash: String = match conn.query_row(
+        "SELECT value FROM settings WHERE key = 'admin_password_hash'",
         [],
-        |row| row.get::<_, i64>(0),
-    ).unwrap_or(0) > 0;
-    if has_password {
+        |row| row.get(0),
+    ) {
+        Ok(h) => h,
+        Err(_) => String::new(),
+    };
+    let is_default = stored_hash == auth::hash_password("admin");
+    if !stored_hash.is_empty() && !is_default {
         return Err(StatusCode::CONFLICT);
     }
 

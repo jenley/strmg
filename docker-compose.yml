@@ -8,6 +8,8 @@ services:
       - "4200:4200"
     volumes:
       - ./data:/app/data
+      - /vol1/1000/MP-data:/MP-data
+      - /vol1/1000/CloudNAS:/CloudNAS:rslave
     environment:
       - TZ=Asia/Shanghai
     deploy:

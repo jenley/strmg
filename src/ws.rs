@@ -11,6 +11,12 @@ pub struct RunMessage {
     pub data: serde_json::Value,
 }
 
+impl Default for WsHub {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 impl WsHub {
     pub fn new() -> Self {
         let (run_tx, _) = broadcast::channel(100);
@@ -19,5 +25,9 @@ impl WsHub {
 
     pub fn subscribe(&self) -> broadcast::Receiver<RunMessage> {
         self.run_tx.subscribe()
+    }
+
+    pub fn broadcast(&self, msg: RunMessage) {
+        let _ = self.run_tx.send(msg);
     }
 }

@@ -70,7 +70,8 @@ async fn list_runs(
             "processedCount": row.get::<_, i64>(8)?,
             "subtitleCount": row.get::<_, i64>(9)?,
             "skippedCount": row.get::<_, i64>(10)?,
-            "failureCount": row.get::<_, i64>(11)?
+            "failureCount": row.get::<_, i64>(11)?,
+            "duplicateCount": row.get::<_, i64>(12)?
         }))
     }).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?.filter_map(|r| r.ok()).collect();
 
@@ -99,6 +100,7 @@ async fn get_run(
                 "subtitleCount": run.subtitle_count,
                 "skippedCount": run.skipped_count,
                 "failureCount": run.failure_count,
+                "duplicateCount": run.duplicate_count,
                 "details": logs
             })))
         }
@@ -131,5 +133,5 @@ async fn clear_runs(
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     let changes = conn.execute("DELETE FROM runs WHERE status != 'running'", [])
         .map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
-    Ok(Json(json!({ "deleted": changes })))
+    Ok(Json(json!({ "deletedCount": changes })))
 }

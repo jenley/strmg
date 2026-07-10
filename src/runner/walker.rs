@@ -24,6 +24,8 @@ pub async fn walk_files(
 
     tokio::task::spawn_blocking(move || {
         let mut dirs = vec![(root, String::new())];
+        #[cfg(unix)]
+        let mut visited: HashSet<(u64, u64)> = HashSet::new(); // (dev, ino) for cycle detection
 
         while let Some((dir_path, rel_dir)) = dirs.pop() {
             let entries = match std::fs::read_dir(&dir_path) {
@@ -51,6 +53,14 @@ pub async fn walk_files(
                 };
 
                 if metadata.is_dir() {
+                    #[cfg(unix)]
+                    {
+                        use std::os::unix::fs::MetadataExt;
+                        let key = (metadata.dev(), metadata.ino());
+                        if !visited.insert(key) {
+                            continue; // symlink cycle detected
+                        }
+                    }
                     dirs.push((full_path, rel));
                 } else if metadata.is_file() {
                     let file_name = name_str.to_string();

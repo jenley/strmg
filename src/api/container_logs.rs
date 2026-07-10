@@ -7,7 +7,7 @@ use super::AppState;
 pub fn routes(state: AppState) -> Router {
     Router::new()
         .route("/dates", axum::routing::get(log_dates))
-        .route("/", axum::routing::get(log_content))
+        .route("/", axum::routing::get(log_content).delete(delete_log))
         .with_state(state)
 }
 
@@ -53,8 +53,17 @@ async fn log_content(
     Query(params): Query<LogParams>,
 ) -> Result<Json<Value>, StatusCode> {
     let date = params.date.ok_or(StatusCode::BAD_REQUEST)?;
-    // Validate date format strictly to prevent path traversal
-    if !date.chars().all(|c| c.is_ascii_digit() || c == '-') || date.len() != 10 {
+    // Validate date format strictly: YYYY-MM-DD
+    if date.len() != 10 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let bytes = date.as_bytes();
+    if !bytes[0..4].iter().all(|b| b.is_ascii_digit())
+        || bytes[4] != b'-'
+        || !bytes[5..7].iter().all(|b| b.is_ascii_digit())
+        || bytes[7] != b'-'
+        || !bytes[8..10].iter().all(|b| b.is_ascii_digit())
+    {
         return Err(StatusCode::BAD_REQUEST);
     }
     let log_dir = {
@@ -97,4 +106,42 @@ async fn log_content(
         "lines": lines,
         "total": total,
     })))
+}
+
+async fn delete_log(
+    State(state): State<AppState>,
+    Query(params): Query<LogParams>,
+) -> Result<Json<Value>, StatusCode> {
+    let date = params.date.ok_or(StatusCode::BAD_REQUEST)?;
+    if date.len() != 10 {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let bytes = date.as_bytes();
+    if !bytes[0..4].iter().all(|b| b.is_ascii_digit())
+        || bytes[4] != b'-'
+        || !bytes[5..7].iter().all(|b| b.is_ascii_digit())
+        || bytes[7] != b'-'
+        || !bytes[8..10].iter().all(|b| b.is_ascii_digit())
+    {
+        return Err(StatusCode::BAD_REQUEST);
+    }
+    let log_dir = {
+        let conn = state.lock().unwrap();
+        conn.query_row(
+            "SELECT value FROM settings WHERE key = 'log_dir'",
+            [],
+            |row| row.get::<_, String>(0),
+        ).unwrap_or_else(|_| "/app/data/logs".to_string())
+    };
+    let log_path = format!("{}/strmg-{}.log", log_dir, date);
+    if let Ok(canonical) = std::fs::canonicalize(&log_path) {
+        let log_dir_canon = std::fs::canonicalize(&log_dir).unwrap_or_else(|_| std::path::PathBuf::from(&log_dir));
+        if !canonical.starts_with(&log_dir_canon) {
+            return Err(StatusCode::FORBIDDEN);
+        }
+    }
+    match std::fs::remove_file(&log_path) {
+        Ok(_) => Ok(Json(json!({ "ok": true }))),
+        Err(_) => Err(StatusCode::NOT_FOUND),
+    }
 }

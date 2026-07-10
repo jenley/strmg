@@ -17,12 +17,14 @@ fn build_config_response(conn: &Connection) -> Json<Value> {
     let log_retention_days: i64 = settings.get("log_retention_days").and_then(|v| v.parse().ok()).unwrap_or(30);
     let max_run_history: i64 = settings.get("max_run_history").and_then(|v| v.parse().ok()).unwrap_or(20);
     let log_cleanup_enabled = settings.get("log_cleanup_enabled").map(|v| v == "true" || v == "1").unwrap_or(true);
+    let webhook_cache_enabled = settings.get("webhook_cache_enabled").map(|v| v == "true" || v == "1").unwrap_or(false);
 
     Json(json!({
         "timezone": timezone,
         "logRetentionDays": log_retention_days,
         "maxRunHistory": max_run_history,
         "logCleanupEnabled": log_cleanup_enabled,
+        "webhookCacheEnabled": webhook_cache_enabled,
     }))
 }
 
@@ -42,6 +44,8 @@ struct ConfigUpdate {
     max_run_history: Option<i64>,
     #[serde(default)]
     log_cleanup_enabled: Option<bool>,
+    #[serde(default)]
+    webhook_cache_enabled: Option<bool>,
 }
 
 async fn update_config(
@@ -58,10 +62,18 @@ async fn update_config(
     }
     if let Some(max) = body.max_run_history {
         set_setting(&conn, "max_run_history", &max.to_string()).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+        // Trigger cleanup with the new limit
+        let _ = crate::db::runs::cleanup_old_runs(&conn, max);
     }
     if let Some(enabled) = body.log_cleanup_enabled {
         set_setting(&conn, "log_cleanup_enabled", if enabled { "true" } else { "false" }).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
     }
+    if let Some(enabled) = body.webhook_cache_enabled {
+        set_setting(&conn, "webhook_cache_enabled", if enabled { "true" } else { "false" }).map_err(|_| StatusCode::INTERNAL_SERVER_ERROR)?;
+    }
+
+    // Trigger log cleanup when settings change
+    crate::db::cleanup_old_logs(&conn);
 
     Ok(build_config_response(&conn))
 }
@@ -75,6 +87,7 @@ fn set_setting(conn: &Connection, key: &str, value: &str) -> Result<(), rusqlite
 }
 
 fn load_settings_map(conn: &Connection) -> std::collections::HashMap<String, String> {
+    let sensitive = ["admin_password_hash", "session_token_hash"];
     let mut map = std::collections::HashMap::new();
     let mut stmt = match conn.prepare("SELECT key, value FROM settings") {
         Ok(s) => s,
@@ -87,6 +100,9 @@ fn load_settings_map(conn: &Connection) -> std::collections::HashMap<String, Str
         Err(_) => return map,
     };
     for row in rows.flatten() {
+        if sensitive.contains(&row.0.as_str()) {
+            continue;
+        }
         map.insert(row.0, row.1);
     }
     map

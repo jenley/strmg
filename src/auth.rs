@@ -40,3 +40,78 @@ pub fn verify_token(token: &str, stored_hash: &str) -> bool {
 fn hex_encode(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{:02x}", b)).collect()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hash_password_deterministic() {
+        let h1 = hash_password("test123");
+        let h2 = hash_password("test123");
+        assert_eq!(h1, h2);
+    }
+
+    #[test]
+    fn hash_password_different_inputs() {
+        let h1 = hash_password("password1");
+        let h2 = hash_password("password2");
+        assert_ne!(h1, h2);
+    }
+
+    #[test]
+    fn hash_password_hex_format() {
+        let h = hash_password("test");
+        assert_eq!(h.len(), 64); // SHA-256 = 32 bytes = 64 hex chars
+        assert!(h.chars().all(|c| c.is_ascii_hexdigit()));
+    }
+
+    #[test]
+    fn verify_password_correct() {
+        assert!(verify_password("admin", &hash_password("admin")));
+    }
+
+    #[test]
+    fn verify_password_wrong() {
+        assert!(!verify_password("wrong", &hash_password("admin")));
+    }
+
+    #[test]
+    fn generate_token_length() {
+        let token = generate_token();
+        assert_eq!(token.len(), 48); // 24 bytes = 48 hex chars
+    }
+
+    #[test]
+    fn generate_token_uniqueness() {
+        let t1 = generate_token();
+        let t2 = generate_token();
+        assert_ne!(t1, t2);
+    }
+
+    #[test]
+    fn hash_token_deterministic() {
+        let token = "test-token-123";
+        assert_eq!(hash_token(token), hash_token(token));
+    }
+
+    #[test]
+    fn verify_token_correct() {
+        let token = generate_token();
+        let stored = hash_token(&token);
+        assert!(verify_token(&token, &stored));
+    }
+
+    #[test]
+    fn verify_token_wrong() {
+        let token = generate_token();
+        let stored = hash_token(&token);
+        assert!(!verify_token("wrong-token", &stored));
+    }
+
+    #[test]
+    fn verify_token_timing_safe() {
+        // Different length strings should return false
+        assert!(!verify_token("short", &hash_token("a-much-longer-token-string")));
+    }
+}

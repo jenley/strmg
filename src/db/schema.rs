@@ -36,6 +36,7 @@ pub fn create_tables(conn: &Connection) -> Result<()> {
             subtitle_count INTEGER NOT NULL DEFAULT 0,
             skipped_count INTEGER NOT NULL DEFAULT 0,
             failure_count INTEGER NOT NULL DEFAULT 0,
+            duplicate_count INTEGER NOT NULL DEFAULT 0,
             FOREIGN KEY(task_id) REFERENCES tasks(id) ON DELETE CASCADE
         );
 
