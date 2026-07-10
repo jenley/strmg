@@ -33,8 +33,6 @@
 
 ## 快速开始
 
-### Docker 部署（推荐）
-
 1. **克隆仓库**
 ```bash
 git clone <仓库地址> strmg
@@ -71,19 +69,6 @@ docker-compose up -d
 
 5. **访问界面**
 打开浏览器访问 `http://你的IP:4200`
-
-### 手动编译
-
-```bash
-# 安装 Rust
-curl --proto '=https' --tlsv1.2 -sSf https://sh.rustup.rs | sh
-
-# 编译
-cargo build --release
-
-# 运行
-./target/release/strmg serve
-```
 
 ## Docker Compose 配置
 
@@ -184,29 +169,7 @@ volumes:
 | `logging.retention_days` | 日志保留天数 | 30 |
 | `logging.max_files` | 最大日志文件数 | 7 |
 
-## CLI 命令
-
-```bash
-# 启动 Web 服务
-strmg serve
-
-# 执行指定任务
-strmg run <task_id>
-
-# 执行所有启用的任务
-strmg run --all
-
-# 试运行（不实际执行）
-strmg run --all --dry
-
-# 列出所有任务
-strmg list
-
-# 显示版本
-strmg version
-```
-
-## 常用 Docker 命令
+## 常用命令
 
 ```bash
 # 启动服务
